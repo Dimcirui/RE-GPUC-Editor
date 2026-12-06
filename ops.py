@@ -64,6 +64,11 @@ IMPORT_MODES = [
 ]
 
 
+
+def _cloth_of(obj):
+    from . import reference
+    return reference.cloth_of(obj)
+
 class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
     """Import .gpuc files as new cloth, or write their values onto an existing cloth"""
     bl_idname = "ree_gpuc.import_file"
@@ -553,9 +558,9 @@ class _PartOptions:
     def execute(self, context):
         s = _settings(context)
         arm = context.active_object
-        if fileio.keeps_structure(s.target) and props.is_re4(s.target):
-            return refused(self, f"{s.target.name} keeps an RE4 file's structure and cannot take new parts. "
-                                 f"Create a new GPUC collection for parts from bones")
+        if props.re4_without_bones(s.target):
+            return refused(self, f"{s.target.name} keeps an RE4 file imported without its mesh collection and cannot "
+                                 f"take new parts. Import the file again with the mesh collection")
         try:
             lay = generate.layout(arm, self.chains(arm), self.closed, self.truncate, self.sub_rows, self.sub_cols,
                                   self.anchor_rows, self.anchor_gap, self.hem_rows, self.side_cols,
@@ -1367,7 +1372,7 @@ class REE_GPUC_OT_part_from_mesh(bpy.types.Operator):
         obj = context.active_object
         coll = _settings(context).target
         return (context.mode == "OBJECT" and obj is not None and obj.type == "MESH" and not props.is_part(obj)
-                and coll is not None and not (props.is_re4(coll) and fileio.keeps_structure(coll)))
+                and coll is not None and not props.re4_without_bones(coll))
 
     def execute(self, context):
         from . import structure
@@ -1454,7 +1459,7 @@ class REE_GPUC_OT_attach_to_bones(bpy.types.Operator):
     def poll(cls, context):
         obj = context.active_object
         return (context.mode == "OBJECT" and props.is_part(obj) and canon.file_part(obj)
-                and not canon.attached(obj) and not props.is_re4_object(obj))
+                and not canon.attached(obj) and not props.re4_without_bones(_cloth_of(obj)))
 
     def execute(self, context):
         from . import structure

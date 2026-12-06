@@ -372,8 +372,6 @@ def attach_to_bones(obj, force: bool = False) -> str:
         raise ValueError("only a Part imported from its file is attached to bones")
     if canon.edited(obj):
         raise ValueError("its particles or faces were edited: import the file again to attach it")
-    if props.is_re4(coll):
-        raise ValueError("RE4 Parts are not attached to bones")
     arm = canon.skin_armature(obj)
     if arm is None:
         raise ValueError("it has no armature")
@@ -381,6 +379,13 @@ def attach_to_bones(obj, force: bool = False) -> str:
     if any(n.startswith("#") or n not in arm.data.bones for n in old["nodes"]):
         raise ValueError("its skin names bones the armature lacks: import it with the mesh collection")
     f = fileio.file_parts(fileio.stored_file(coll))
+    if props.is_re4(coll):                               # its skin by place in the mesh's remap: as armature bones
+        names = [b.name for b in arm.data.bones]
+        remap = list(props.header(coll).get(fileio.RE4_REMAP_KEY, ()))
+        if not remap or any(n not in names for n in remap):
+            raise ValueError("its skin names bones the armature lacks: import it with the mesh collection")
+        lut = np.array([names.index(n) for n in remap], np.int64)
+        f = {**f, "skin": np.where(f["skin"] >= 0, lut[np.clip(f["skin"], 0, len(lut) - 1)], -1)}
     i = int(obj[canon.FILE_KEY])
     piece = np.asarray(old["src"], np.int64) if canon.FILE_PIECE_KEY in obj.keys() else None
     if piece is not None:                                # a piece of the part: its particles alone

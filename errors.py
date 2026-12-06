@@ -91,6 +91,11 @@ TABLE = [
      "An imported RE4 cloth keeps its file's names, Parts, Configs and collisions; its values, skin, particles "
      "and faces can change.",
      "Change only those, or make a new RE4 cloth from bones."),
+    ("RE4WithoutBones", "RE4 cloth imported without its mesh",
+     [r"imported without its mesh collection"],
+     "An RE4 file imported without its mesh collection skins its particles to places in the mesh's bone list, not "
+     "to bones, so no Part can be added or follow bones.",
+     "Import the RE4 mesh with RE Mesh Editor, then import the .gpuc again with it as the Mesh Collection."),
     ("BadGeometry", "Degenerate particles",
      [r"degenerate rest triangle", r"cannot construct rest", r"non-finite", r"merge or move those particles"],
      "Some triangles have no area, or particles sit on one another, so their normals cannot be made.",

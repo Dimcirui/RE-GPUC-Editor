@@ -181,6 +181,14 @@ def is_re4_object(obj) -> bool:
     return obj is not None and any(is_re4(c) for c in obj.users_collection)
 
 
+def re4_without_bones(coll) -> bool:
+    """Whether a cloth keeps an RE4 file imported without its mesh collection: its skin names no bones."""
+    from . import fileio
+    head = header(coll)
+    return (coll is not None and is_re4(coll) and fileio.keeps_structure(coll) and head is not None
+            and fileio.RE4_REMAP_KEY not in head.keys())
+
+
 
 def _redraw(self, context):
     for window in context.window_manager.windows:

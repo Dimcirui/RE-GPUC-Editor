@@ -988,8 +988,8 @@ def build_bytes(coll, mesh_coll=None, joints: str = "FILE", game: str = "", mesh
             if _re4_rewritten(coll, head, part_objs):
                 cfg_objs = sorted(cfg_objs, key=lambda o: o.get(canon.RE4_INDEX_KEY, 1 << 30))
                 f_part = re4.File(stored_file(coll)).geometry()["part_of"]
-                return _build_cloth(coll, head, cfg_objs, part_objs, game, mesh_coll, mesh_file, gpuc_path, False,
-                                    (None, f_part))
+                return _build_cloth(coll, head, cfg_objs, part_objs, game, mesh_coll, mesh_file, gpuc_path,
+                                    RE4_REMAP_KEY in head.keys(), (None, f_part))
             return _build_re4(coll, head, cfg_objs, part_objs)
         return _build_keep(coll, head, cfg_objs, part_objs, joints == "MESH", mesh_coll, mesh_file, gpuc_path, game)
     return _build_cloth(coll, head, cfg_objs, part_objs, game, mesh_coll, mesh_file, gpuc_path)
@@ -1749,14 +1749,18 @@ def _re4_rewritten(coll, head, part_objs) -> bool:
             or (head.ree_gpuc_header.drive_mode == "VERTICES") != drives)
 
 
-def _re4_skin_rows(obj, d) -> dict:
+def _re4_skin_rows(obj, d, remap) -> dict:
     """Each particle's (8 remap places, 8 weights in 255ths, heaviest first) of an RE4 Part whose painted weights
-    were taken alone; its skin bones are "#k", place k of the mesh's remap."""
+    were taken alone; a skin bone is "#k", place k of the mesh's remap, or a bone of ``remap`` (``RE4_REMAP_KEY``)."""
     places = []
     for name in d["nodes"]:
-        if not name.startswith("#"):
-            raise ExportError(f"{obj.name}: its skin bone {name} is not one of its file's (#0, #1, ...)")
-        places.append(int(name[1:]))
+        if name.startswith("#"):
+            places.append(int(name[1:]))
+        elif name in remap:
+            places.append(remap.index(name))
+        else:
+            raise ExportError(f"{obj.name}: its skin bone {name} is not one of its file's mesh's weighted bones"
+                              if remap else f"{obj.name}: its skin bone {name} is not one of its file's (#0, #1, ...)")
     rows = {}
     for i in range(canon.count(d)):
         w = np.asarray(d["skin_w"][i], float)
@@ -1790,6 +1794,9 @@ def _build_re4(coll, head, cfg_objs, part_objs):
     part_changes = [{} for _ in range(source.c["parts"])]
     particle_changes, tails, skins = {}, {}, {}
     part_by_index = {}
+    arm_obj = arm if arm is not None and arm.type == "ARMATURE" and RE4_REMAP_KEY in head.keys() else None
+    inv = np.linalg.inv(ROTATE_BACK @ np.array(arm_obj.matrix_world, float)) if arm_obj is not None else np.eye(4)
+    at = (f["pos"] @ inv[:3, :3].T + inv[:3, 3]).astype(np.float32)        # as ``import_keep`` placed them
     for obj in parts:
         i = obj["ree_gpuc_re4_index"]
         part_by_index[i] = obj
@@ -1800,7 +1807,7 @@ def _build_re4(coll, head, cfg_objs, part_objs):
         sel = np.where(f["part_of"] == i)[0]
         d = canon.load(obj)
         tris = f["tris"][(f["part_of"][f["tris"]] == i).all(axis=1)] - int(sel[0])
-        if (canon.count(d) != len(sel) or not np.array_equal(d["co"], f["pos"][sel].astype(np.float32))
+        if (canon.count(d) != len(sel) or not np.array_equal(d["co"], at[sel])
                 or not np.array_equal(d["tris"], tris)):
             raise ExportError(f"{obj.name}: RE4 particle positions or triangles changed; import again")
         values = canon.values(obj, d)
@@ -1813,7 +1820,7 @@ def _build_re4(coll, head, cfg_objs, part_objs):
             for j in changed:
                 particle_changes.setdefault(int(sel[j]), {})[name] = float(value[j])
         if d.get("skin_edited"):
-            skins.update({int(sel[j]): row for j, row in _re4_skin_rows(obj, d).items()})
+            skins.update({int(sel[j]): row for j, row in _re4_skin_rows(obj, d, list(head.get(RE4_REMAP_KEY, ()))).items()})
             notes.append(Info(f"{obj.name}: its painted skin weights are written into the file"))
     # Only links whose tail changed and edited welds are patched; other tails stay byte-exact.
     per_part = {i: canon.link_tails(o, canon.load(o)) for i, o in part_by_index.items()}
@@ -2152,6 +2159,7 @@ def _shape(typ, a, b, pos) -> int:
 
 
 JOINTS_KEY = "ree_gpuc_joints"           # on an imported cloth's header: each driven joint's bone ("" none found)
+RE4_REMAP_KEY = "ree_gpuc_re4_remap"     # ... of RE4 with a mesh: the bones its skin places and joints index
 
 
 def _bind(f: dict, j: dict) -> np.ndarray:
@@ -2259,6 +2267,31 @@ def mesh_weighted(path: str, arm):
     return weighted if weighted and names == [b.name for b in arm.data.bones] else None
 
 
+def check_keep_re4(raw: bytes, f: dict, arm, mesh_coll, path: str = "") -> tuple:
+    """(the mesh's weighted bones in its remap order, each driven joint's bone, notes) of an RE4 file imported with
+    the mesh collection: RE4 skins and drives by place in the mesh's remap, the .mesh beside the .gpuc's when its
+    skeleton is ``arm``'s, else the mesh collection's weighted bones as the RE Mesh Editor exports them. Raises
+    ``ImportProblem`` when the file names a place the mesh lacks."""
+    notes = []
+    weighted = mesh_weighted(path, arm)
+    if weighted is None:
+        try:
+            weighted = weighted_bones(arm, mesh_coll)
+        except ExportError as e:
+            raise ImportProblem(f"{e}: pick the mesh this .gpuc belongs to") from e
+        notes.append("No .mesh with this armature's skeleton beside the .gpuc: its skin and driven joints are named "
+                     "by the mesh collection's weighted bones in armature order")
+    used = [int(b) for b in f["skin"][f["skin"] >= 0]] + [int(j["palette"]) for j in f["joints"]]
+    if used and max(used) >= len(weighted):
+        raise ImportProblem(f"its skinning names place {max(used)} of the mesh's weighted bones, the mesh has "
+                            f"{len(weighted)}: pick the mesh this .gpuc belongs to")
+    count = re4.File(raw).records()["header"]["remap_len"]
+    if count != len(weighted):
+        notes.append(f"Its file counts {count} weighted bones of the mesh, the mesh has {len(weighted)}: check that "
+                     f"it is the mesh this .gpuc belongs to")
+    return weighted, [weighted[int(j["palette"])] for j in f["joints"]], notes
+
+
 def check_keep(f: dict, arm, mesh_coll, path: str = "") -> tuple:
     """Return (each driven joint's bone, notes) for the file on this armature; raises ``ImportProblem`` when it
     does not fit. The .mesh beside ``path`` (``mesh_weighted``) settles joints on bones that share a place."""
@@ -2301,11 +2334,12 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     armature, so the shape lands where the mesh import would put it."""
     raw = read_file(path)
     is_re4 = re4.matches(raw)
-    if is_re4:
-        mesh_coll = None
     arm = mesh_armature(mesh_coll) if mesh_coll is not None else None
     f = file_parts(raw)
-    if arm is not None:
+    remap = None
+    if arm is not None and is_re4:
+        remap, joints, notes = check_keep_re4(raw, f, arm, mesh_coll, path)
+    elif arm is not None:
         joints, notes = check_keep(f, arm, mesh_coll, path)
     else:
         if not is_re4 and not f["flags"] & 4 and f["vertex"] is None:
@@ -2326,6 +2360,8 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     head[SOURCE_KEY] = path
     set_asset_path(coll, path)
     head[JOINTS_KEY] = joints
+    if remap is not None:
+        head[RE4_REMAP_KEY] = remap
     head.ree_gpuc_header.game = r["ext"]
     _set_header(head.ree_gpuc_header, r["header"], notes)
     head.ree_gpuc_header.mesh_path = guess_mesh_path(path, raw)
@@ -2348,7 +2384,8 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         first, n = int(sel[0]), len(sel)
         tri_keep = [k for k, t in enumerate(f["tris"]) if first <= t[0] < first + n]
         link_keep = [ln for ln in f["links"] if first <= ln[0] < first + n and first <= ln[1] < first + n]
-        bone_name = (lambda b: bones[b]) if bones else (lambda b: f"#{b}")  # noqa: E731
+        bone_name = ((lambda b: remap[b]) if remap is not None else (lambda b: bones[b]) if bones  # noqa: E731
+                     else (lambda b: f"#{b}"))
         names = sorted({bone_name(b) for b in f["skin"][sel].ravel() if b >= 0})
         index = {b: k for k, b in enumerate(names)}
         data = {
@@ -2409,7 +2446,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     _keep_capsules(coll, arm, f["caps"], by_hash, notes)
     _keep_shapes(coll, arm, f, by_hash, notes)
     _keep_welds(coll, f, notes)                       # after the collisions: the chain editor's order
-    if mesh_coll is not None and not is_re4:          # where the file's particles sit on its mesh
+    if arm is not None:                               # where the file's particles sit on its mesh
         from . import anchors
         bpy.context.view_layer.update()
         for obj in props.parts(coll):
@@ -2433,6 +2470,9 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
             "the Parts, keeping its names, Configs, colliders and driven joints",
             "RE4 Config values are named by their offset in the file; their effects are unknown",
             "RE4 UVs are generated for selection only; no UVs are written to the file"]
+        if arm is None:
+            notes.append("RE4 without the mesh collection: the skin bones are places in the mesh's bone list (#0, "
+                         "#1, ...); import with the mesh collection to add Parts or attach them to bones")
         _snapshot_re4(coll)
     return coll, list(dict.fromkeys(notes))
 
@@ -2951,17 +2991,15 @@ def import_attach(path: str, mesh_coll, force: bool = False) -> tuple:
     """Import the file as a new cloth (``import_keep``) and attach each Part to its bones
     (``structure.attach_to_bones``); return (collection, notes). A Part that is no grid of bones, or whose grid
     changes it (kept with ``force``), stays as imported; when none attaches, the first note starts ``NOT_ATTACHED``.
-    A file that drives mesh vertices is made a cloth generated from the bones (``_rebuild_generated``)."""
+    A file that drives mesh vertices, other than RE4, is made a cloth generated from the bones (``_rebuild_generated``)."""
     raw = read_file(path)
-    if path.endswith(re4.EXT):
-        coll, notes = import_keep(path, mesh_coll)
-        return coll, ["RE4 Parts are not attached to bones"] + notes
     f = file_parts(raw)
-    if f["vertex"]:
+    is_re4 = re4.matches(raw)                         # its skin and joints name places in the mesh's remap
+    if f["vertex"] and not is_re4:
         return _rebuild_generated(path, mesh_coll, force)
     arm = mesh_armature(mesh_coll)
     used = f["skin"][f["skin"] >= 0]
-    if len(used) and used.max() >= len(arm.data.bones):
+    if not is_re4 and len(used) and used.max() >= len(arm.data.bones):
         raise ImportProblem(f"its skinning names bone {int(used.max())}, the armature has {len(arm.data.bones)}: "
                             f"pick the mesh this .gpuc belongs to")
     from . import structure

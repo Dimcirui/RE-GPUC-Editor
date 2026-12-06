@@ -732,7 +732,8 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
                          icon="MESH_DATA")
         elif canon.editable_part(obj):
             layout.label(text="As in its file: edit particles and faces in Edit Mode", icon="UNLOCKED")
-            if not props.is_re4_object(obj):
+            from . import reference
+            if not props.re4_without_bones(reference.cloth_of(obj)):
                 layout.operator("ree_gpuc.attach_to_bones", icon="BONE_DATA")
         if canon.has(obj) and not canon.attached(obj) and "Follow Bones" in str(obj.get("ree_gpuc_check", "")):
             layout.operator("ree_gpuc.follow_bones", icon="BONE_DATA")
@@ -746,7 +747,7 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
             layout.label(text="As in its file: values can be edited, not its particles or faces",
                          icon="LOCKED")
         re4_part = props.is_re4_object(obj)
-        re4_kept = re4_part and canon.locked(obj) and not canon.made_here(obj)          # RE4 imported: Parts and Configs stay the file's
+        re4_kept = re4_part and canon.file_part(obj)          # RE4 imported: Parts and Configs stay the file's
         group = props.group_of(obj)
         row = layout.row(align=True)
         row.label(text=f"Part Group: {group.name if group else '(none)'}"
@@ -809,7 +810,7 @@ class REE_GPUC_PT_object_group(_ObjectPanel, bpy.types.Panel):
         layout = self.layout
         parts = props.group_parts(obj)
         re4_part = props.is_re4_object(obj)
-        re4_kept = re4_part and any(canon.locked(o) and not canon.made_here(o) for o in parts)
+        re4_kept = re4_part and any(canon.file_part(o) for o in parts)
         layout.label(text=f"One part block: {len(parts)} Parts" if parts else "Empty: not written on export",
                      icon="OUTLINER_OB_EMPTY")
         col = layout.column(align=True)
