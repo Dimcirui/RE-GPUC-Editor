@@ -171,7 +171,7 @@ The GPUC: Presets panel saves Header, Config and Part values as JSON presets, an
 * You can edit the same values as above, paint the skin and edit the particles and faces in Edit Mode. Unedited, the file is written back as it is; edited, it is written again from its Parts, keeping its names, Configs, colliders and driven joints.
 * A file that drives mesh vertices is bound again from its `.mesh` (Mesh File, or the `.mesh` beside it); Vertex Selection As Imported keeps the vertices it drives.
 * With its Mesh Collection, it takes new Parts (from bones, or Part from Mesh), written after the file's with the bones they skin driven; the skin goes by the `.mesh`'s weighted bones, as for a new cloth. Attach to Bones attaches the Parts that are grids of bones (with Long Diagonal Bend, as RE4 makes them); many of RE4's own are not: free-form meshes, or diagonals that mix bend links.
-* The file's names, Configs and colliders cannot be changed.
+* With its Mesh Collection, its colliders import as objects (capsules, spheres, planes) to edit, add or remove. Part names, root joints and Configs (renamed, added, removed) can be changed with or without it; a change writes the file again from the Parts.
 * Export with RE4 selected and Joint Indices set to As Imported.
 
 </details>

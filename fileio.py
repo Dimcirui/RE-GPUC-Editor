@@ -1383,8 +1383,11 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
     parts = []
     for obj, fp in zip(part_objs, file_part):
         p = obj.ree_gpuc_part
-        if fp is not None:                            # the file's Part: its root as the file names it
-            root, body10 = rec["parts"][fp]["root"], rec["parts"][fp]["record"][0x10:0x18]
+        if fp is not None:                            # the file's Part: its name and root as the file has them,
+            root, body10 = rec["parts"][fp]["root"], rec["parts"][fp]["record"][0x10:0x18]    # unless set
+            was = json.loads(obj.get("ree_gpuc_re4_baseline", "{}"))
+            if (p.use_root_joint, p.root_joint) != (was.get("use_root_joint"), was.get("root_joint")):
+                root = p.root_joint if p.use_root_joint and p.root_joint else None
         else:
             known = reference.bone_owner(reference.cloth_of(obj), arm, p.root_joint) is not None
             root = p.root_joint if p.use_root_joint and known else None
@@ -1392,7 +1395,10 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                 notes.append(f"{obj.name}: its root joint {p.root_joint or '(none)'} is not a bone: written without "
                              f"one")
             body10 = struct.pack("<ii", -1, -1)               # RE4 has no CLSP flags: written -1
-        parts.append({"name": p.part_name, "config": cfg_objs.index(p.config), "root": root,
+        name = p.part_name
+        if fp is not None and name == json.loads(obj.get("ree_gpuc_re4_baseline", "{}")).get("part_name"):
+            name = rec["parts"][fp]["name"]
+        parts.append({"name": name, "config": cfg_objs.index(p.config), "root": root,
                       "body10": body10,
                       "body24": struct.pack("<4f3i", p.friction, p.bounce, p.stickiness, p.re4_value_30,
                                             p.plane_bits, p.sphere_bits, p.capsule_bits)})
@@ -1402,31 +1408,15 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
         guid = struct.pack("<I4i", 0, c.unk10, c.unk14, c.unk18, c.unk1c)
         name = obj.name
         fc = obj.get(canon.RE4_INDEX_KEY) if rec is not None else None
-        if fc is not None and 0 <= fc < len(rec["configs"]):           # the file's Config: its name and GUID
-            name, guid = rec["configs"][fc]["name"], rec["configs"][fc]["record"][0x0C:0x20]
+        if fc is not None and 0 <= fc < len(rec["configs"]):           # the file's Config: its GUID, and its
+            guid = rec["configs"][fc]["record"][0x0C:0x20]                  # name unless renamed
+            if obj.name == obj.get(RE4_NAME_KEY):
+                name = rec["configs"][fc]["name"]
         values = struct.pack("<6f", *(getattr(c, f"re4_value_{o:02x}") for o in range(0x24, 0x3C, 4)))
         configs.append({"name": name, "body0c": guid + struct.pack("<i", c.re4_flags_20)
                         + values + struct.pack("<i", c.re4_flags_3c)})
-    capsules, spheres, planes = [], [], []
-    for root in by_name(r for r in collision.roots(bpy.context.scene) if r.name in coll.all_objects):
-        c = root.ree_gpuc_capsule
-        if any(reference.bone_owner(coll, arm, j) is None for j in (c.joint_a, c.joint_b))                 or c.radius_a <= 0 or c.radius_b <= 0:
-            notes.append(f"{root.name}: left out (both its joints must be bones, its radii over 0)")
-            continue
-        if collision.is_sphere(c):          # a sphere names its joint and ""
-            spheres.append((c.joint_a, "", struct.pack("<3ff", *c.offset_a, c.radius_a)))
-            continue
-        capsules.append((c.joint_a, c.joint_b, struct.pack("<3ff3ff", *c.offset_a, c.radius_a, *c.offset_b,
-                                                             c.radius_b)))
-    for obj in by_name(o for o in collision.planes(bpy.context.scene) if o.name in coll.all_objects):
-        pl = obj.ree_gpuc_plane
-        n = np.asarray(pl.normal, float)
-        if reference.bone_owner(coll, arm, pl.joint) is None or np.linalg.norm(n) < 1e-9:
-            notes.append(f"{obj.name}: left out (a plane's joint must be a bone, its normal not zero)")
-            continue
-        planes.append((pl.joint, "", struct.pack("<3ff", *(n / np.linalg.norm(n)), pl.distance)))
-    if rec is not None:                               # the file's colliders, as it holds them
-        planes, spheres, capsules = (rec["colliders"][s] for s in (11, 12, 13))
+    own = rec is None or RE4_COLLIDERS_KEY in head.keys()
+    colliders = _re4_colliders(coll, arm, notes, rec is not None) if own else rec["colliders"]
     drive = None
     if vertices:
         if not mesh_path:
@@ -1452,10 +1442,66 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
             s14 = [rec["s14"][i] if i >= 0 else re4_build.S14 for i in file_of]
     try:
         return re4_build.build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len, link_tail,
-                               _weld_links(coll, starts), {11: planes, 12: spheres, 13: capsules}, drive, notes,
-                               extra, drop, s14)
+                               _weld_links(coll, starts), colliders, drive, notes, extra, drop, s14)
     except ValueError as e:
         raise ExportError(str(e)) from e
+
+
+def _re4_colliders(coll, arm, notes, kept: bool = False) -> dict:
+    """The cloth's colliders as RE4 sections 11 (planes), 12 (spheres) and 13 (capsules) take them: (joint, second
+    joint, payload). A new cloth's joints must be bones; an imported file's (``kept``) are written by name (a
+    ground plane names none, ""), a unit normal as it is. A sphere or plane names "" second, or the name its file
+    gave it (``RE4_SECOND_KEY``)."""
+    capsules, spheres, planes = [], [], []
+    for root in by_name(r for r in collision.roots(bpy.context.scene) if r.name in coll.all_objects):
+        c = root.ree_gpuc_capsule
+        joints = (c.joint_a, c.joint_b)
+        if (not kept and any(reference.bone_owner(coll, arm, j) is None for j in joints)) \
+                or c.radius_a <= 0 or c.radius_b <= 0:
+            notes.append(f"{root.name}: left out (both its joints must be bones, its radii over 0)")
+            continue
+        if collision.is_sphere(c):
+            spheres.append((c.joint_a, root.get(RE4_SECOND_KEY, ""), struct.pack("<3ff", *c.offset_a, c.radius_a)))
+            continue
+        capsules.append((c.joint_a, c.joint_b, struct.pack("<3ff3ff", *c.offset_a, c.radius_a, *c.offset_b,
+                                                             c.radius_b)))
+    for obj in by_name(o for o in collision.planes(bpy.context.scene) if o.name in coll.all_objects):
+        pl = obj.ree_gpuc_plane
+        n = np.asarray(pl.normal, float)
+        if (not kept and reference.bone_owner(coll, arm, pl.joint) is None) or np.linalg.norm(n) < 1e-9:
+            notes.append(f"{obj.name}: left out (a plane's joint must be a bone, its normal not zero)")
+            continue
+        if not kept or abs(np.linalg.norm(n) - 1.0) > 1e-6:
+            n = n / np.linalg.norm(n)
+        planes.append((pl.joint, obj.get(RE4_SECOND_KEY, ""), struct.pack("<3ff", *n, pl.distance)))
+    return {11: planes, 12: spheres, 13: capsules}
+
+
+def _keep_re4_colliders(coll, arm, colliders, notes) -> None:
+    """Create an RE4 file's colliders (``re4.File.records``) as objects, each kind in the file's order."""
+    for a, b, pay in colliders[13]:
+        v = struct.unpack("<8f", pay)
+        collision.new_capsule(coll, arm, a or "", v[0:3], v[3], b or "", v[4:7], v[7])
+    for a, b, pay in colliders[12]:
+        v = struct.unpack("<4f", pay)
+        root = collision.new_capsule(coll, arm, a or "", v[0:3], v[3], a or "", v[0:3], v[3], shape="SPHERE")
+        _second(root, b)
+    for a, b, pay in colliders[11]:
+        v = struct.unpack("<4f", pay)
+        _second(collision.new_plane(coll, arm, a or "", v[0:3], v[3]), b)
+    lost = sorted({n for s in (11, 12, 13) for a, b, _ in colliders[s] for n in (a, b)
+                   if n and n not in arm.data.bones})
+    if lost:
+        notes.append(f"{len(lost)} collider joints are not bones of the armature ({', '.join(lost[:3])}"
+                     f"{', ...' if len(lost) > 3 else ''}): held at its origin and written by name")
+    props.header(coll)[RE4_COLLIDERS_KEY] = 1
+
+
+def _second(obj, name) -> None:
+    """Keep the second joint name an RE4 file gives a sphere or plane, when it is not ""."""
+    if name:
+        obj[RE4_SECOND_KEY] = name
+        obj.id_properties_ui(RE4_SECOND_KEY).update(description="Effect unknown. A second joint some RE4 spheres name")
 
 
 def _weld_links(coll, starts) -> list:
@@ -1717,10 +1763,10 @@ def _re4_properties(pg):
 RE4_MAPPING = 3          # an RE4 import older than this keeps no skin or driven joints: imported again
 
 
-def _snapshot_re4(coll):
+def _snapshot_re4(coll, cfg_objs):
     head = props.header(coll)
     head["ree_gpuc_re4_mapping"] = RE4_MAPPING
-    for i, obj in enumerate(by_name(props.configs(coll))):
+    for i, obj in enumerate(cfg_objs):
         obj["ree_gpuc_re4_index"] = i
     for obj, pg in [(head, head.ree_gpuc_header)] + [(o, o.ree_gpuc_config) for o in props.configs(coll)] + [
             (o, o.ree_gpuc_part) for o in props.parts(coll)]:
@@ -1747,9 +1793,29 @@ def _re4_rewritten(coll, head, part_objs) -> bool:
     """Whether an imported RE4 cloth is written again from its Parts (``_build_cloth``): a Part added, or one whose
     particles or faces changed, or another Drive than its file's; else its values are patched into the file."""
     file_objs = file_part_objects(part_objs)
-    drives = not re4.File(stored_file(coll)).flags & 4
+    source = re4.File(stored_file(coll))
+    drives = not source.flags & 4
     return (len(file_objs) < len(part_objs) or any(canon.edited(o) or canon.attached(o) for o in file_objs)
-            or (head.ree_gpuc_header.drive_mode == "VERTICES") != drives)
+            or (head.ree_gpuc_header.drive_mode == "VERTICES") != drives or _re4_renamed(coll, part_objs, source))
+
+
+def _re4_renamed(coll, part_objs, source) -> bool:
+    """Whether an imported RE4 cloth's names, roots, Configs or colliders changed (``_re4_rewritten``)."""
+    cfgs = props.configs(coll)
+    if sorted(o.get(canon.RE4_INDEX_KEY, -1) for o in cfgs) != list(range(source.c["configs"])):
+        return True                                   # a Config added or removed
+    if any(o.name != o.get(RE4_NAME_KEY, o.name) for o in cfgs):
+        return True
+    for obj in part_objs:
+        was = json.loads(obj.get("ree_gpuc_re4_baseline", "{}"))
+        if any(getattr(obj.ree_gpuc_part, k) != was.get(k) for k in ("part_name", "use_root_joint", "root_joint")) \
+                or (obj.ree_gpuc_part.config.name if obj.ree_gpuc_part.config else None) != was.get("config"):
+            return True
+    head = props.header(coll)
+    if RE4_COLLIDERS_KEY in head.keys():
+        arm = _cloth_armature(coll)
+        return _re4_colliders(coll, arm, [], True) != source.records()["colliders"]
+    return False
 
 
 def _re4_skin_rows(obj, d, remap) -> dict:
@@ -1790,8 +1856,10 @@ def _build_re4(coll, head, cfg_objs, part_objs):
     if ([o.get("ree_gpuc_re4_index", -1) for o in configs] != list(range(source.c["configs"]))
             or [o.get("ree_gpuc_re4_index", -1) for o in parts] != want):
         raise ExportError("RE4 cannot add, remove or replace Parts or Configs")
-    if any(r.name in coll.all_objects for r in collision.roots(bpy.context.scene) + collision.planes(bpy.context.scene)):
-        raise ExportError("RE4 collisions are preserved in the source file; editing or adding capsules is not supported")
+    if RE4_COLLIDERS_KEY not in head.keys() and any(
+            r.name in coll.all_objects for r in collision.roots(bpy.context.scene) + collision.planes(bpy.context.scene)):
+        raise ExportError("the colliders of an RE4 file imported without its mesh collection stay as its file holds "
+                          "them: import it again with the mesh collection to edit them")
     header = _re4_changes(head, head.ree_gpuc_header, {"max_velocity"}, {"reference_clsp"})
     cfg_changes = [_re4_changes(o, o.ree_gpuc_config, re4.CONFIG) for o in configs]
     part_changes = [{} for _ in range(source.c["parts"])]
@@ -2163,6 +2231,9 @@ def _shape(typ, a, b, pos) -> int:
 
 JOINTS_KEY = "ree_gpuc_joints"           # on an imported cloth's header: each driven joint's bone ("" none found)
 RE4_REMAP_KEY = "ree_gpuc_re4_remap"     # ... of RE4 with a mesh: the bones its skin places and joints index
+RE4_COLLIDERS_KEY = "ree_gpuc_re4_colliders"  # ... and its colliders imported as objects, written from them
+RE4_SECOND_KEY = "ree_gpuc_re4_second"  # on an RE4 file's sphere or plane: the second joint name its file gives
+RE4_NAME_KEY = "ree_gpuc_re4_name"       # on an RE4 file's Config: its object name as imported (its file name)
 
 
 def _bind(f: dict, j: dict) -> np.ndarray:
@@ -2475,8 +2546,14 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
             "RE4 UVs are generated for selection only; no UVs are written to the file"]
         if arm is None:
             notes.append("RE4 without the mesh collection: the skin bones are places in the mesh's bone list (#0, "
-                         "#1, ...); import with the mesh collection to add Parts or attach them to bones")
-        _snapshot_re4(coll)
+                         "#1, ...); import with the mesh collection to add Parts, attach them to bones or edit "
+                         "its colliders")
+        else:
+            _keep_re4_colliders(coll, arm, re4.File(raw).records()["colliders"], notes)
+        for obj, c in zip(cfg_objs, re4.File(raw).records()["configs"]):     # named as the file names them
+            obj.name = c["name"]
+            obj[RE4_NAME_KEY] = obj.name
+        _snapshot_re4(coll, cfg_objs)
     return coll, list(dict.fromkeys(notes))
 
 

@@ -88,13 +88,12 @@ TABLE = [
      "Import the file again as a new cloth, or undo the change."),
     ("RE4Limits", "RE4 keeps its file",
      [r"^RE4", r": RE4 ", r"RE4 keeps", r"RE4 cannot", r"RE4 has no"],
-     "An imported RE4 cloth keeps its file's names, Parts, Configs and collisions; its values, skin, particles "
-     "and faces can change.",
-     "Change only those, or make a new RE4 cloth from bones."),
+     "An imported RE4 cloth keeps what RE4 cannot express: one Part per Group, the fields RE4 files do not have.",
+     "Change only what the panels show for RE4, or make a new RE4 cloth from bones."),
     ("RE4WithoutBones", "RE4 cloth imported without its mesh",
      [r"imported without its mesh collection"],
      "An RE4 file imported without its mesh collection skins its particles to places in the mesh's bone list, not "
-     "to bones, so no Part can be added or follow bones.",
+     "to bones, so no Part can be added or follow bones, and its colliders stay as its file holds them.",
      "Import the RE4 mesh with RE Mesh Editor, then import the .gpuc again with it as the Mesh Collection."),
     ("BadGeometry", "Degenerate particles",
      [r"degenerate rest triangle", r"cannot construct rest", r"non-finite", r"merge or move those particles"],

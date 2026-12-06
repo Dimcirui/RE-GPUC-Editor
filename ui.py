@@ -747,7 +747,7 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
             layout.label(text="As in its file: values can be edited, not its particles or faces",
                          icon="LOCKED")
         re4_part = props.is_re4_object(obj)
-        re4_kept = re4_part and canon.file_part(obj)          # RE4 imported: Parts and Configs stay the file's
+        re4_kept = re4_part and canon.file_part(obj)          # RE4 imported: one Part a Group, its export settings the file's
         group = props.group_of(obj)
         row = layout.row(align=True)
         row.label(text=f"Part Group: {group.name if group else '(none)'}"
@@ -775,12 +775,11 @@ def _block_settings(layout, obj, re4_part, re4_kept) -> None:
     p = obj.ree_gpuc_part
     col = _split(layout)
     identity = col.column()
-    identity.enabled = not re4_kept
     identity.prop(p, "config")
     identity.prop(p, "part_name")
     identity.prop(p, "use_root_joint")
     sub = col.column()
-    sub.active = p.use_root_joint and not re4_kept
+    sub.active = p.use_root_joint
     if p.armature is not None and p.armature.type == "ARMATURE":
         sub.prop_search(p, "root_joint", p.armature.data, "bones", text="Joint")
     else:
