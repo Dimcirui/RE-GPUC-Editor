@@ -9,7 +9,7 @@
 - **RE4 names, Configs and colliders** — an imported RE4 cloth's Part names, root joints and Configs can be changed, and, imported with its mesh, its colliders edited as objects.
 - **RE4 preview** — the preview simulation runs on RE4 cloth, an approximation of the game's.
 - **RE4 cloth with its mesh** — import an RE4 file with the mesh's collection: its skin names the armature's bones, it follows the pose, and it takes new Parts from bones or from a mesh.
-- **Dragon's Dogma 2** — `.gpuc.260421224` files import, edit and export like Onimusha's, and new cloth exports for DD2, tied to its `.mesh`'s path and size.
+- **Dragon's Dogma 2** — its cloth files import, edit and export like Onimusha's, and new cloth exports for DD2, tied to its `.mesh`'s path and size.
 - **Mesh Path** — a Header setting for RE9, Onimusha and DD2: the `.mesh` the cloth is for, as its prefab names it. Set it to move a cloth to a renamed mesh; new cloth takes the exported `.mesh`'s path and size, and an imported file's path is filled in.
 - **Drive Mesh Vertices** — a Header setting: the cloth moves the mesh's vertices near it directly instead of its bones. Experimental for Wilds and RE9.
 - **Reference Mesh** — pick the vertices the cloth drives on the exported `.mesh`, imported as it is ("Import Reference Mesh", GPUC: Driven Vertices panel); the picks carry over when it is imported again.
