@@ -19,6 +19,7 @@
 - **Triangle tangent flags** — on an editable imported Part's faces, as attributes you can read and set; new triangles whose UVs span no area get the flag the game's files give them.
 - **Attach to Bones** — an imported Part found to be a grid of bone chains follows its bones, and stays its file's Part.
 - **Editing links** — in Edit Mode the links between the selected particles (of the shapes ticked in GPUC: Links) can get a stiffness of their own or a preset's, follow the overall stiffness, be removed, or be added between two particles, with undo. On a Part that follows its bones the changes last while its grid stays the same, also when the bones move.
+- **Long Diagonal Bend** — a Part export setting: a bend link across two quads meeting at a corner, two cells across, as RE4's files have. Imports and Attach to Bones find it, so more RE4 Parts attach to their bones.
 - **Bend links on single diagonals** — Remove Links and Add Link change one quad diagonal's bend link on a Part edited as a mesh, and imported Parts whose diagonals mix them keep their file's when written again (RE4 too).
 - **Part Groups** — each part block is a Part Group holding its settings, with one or more Parts in it; Parts move between Groups, and empty Groups are kept but not written.
 - **Parts of several pieces** — a game file's part made of several pieces of cloth imports as one Part per piece in one Part Group, and each piece attaches to its bones on its own.

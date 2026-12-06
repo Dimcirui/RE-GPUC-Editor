@@ -4,7 +4,9 @@ Maintenance constraints:
 - A quad (a, b, c, d) is split at a-c into (a, b, c) and (a, c, d), as ``gpuc_build._triangles`` writes it, so
   ``quads`` puts the file's diagonal at a-c and keeps both triangles' winding.
 - Without ``extra``, a part's quad diagonals carry a bend link all or none: ``quads`` fails on a part that mixes
-  them. With it, ``extra_links`` and ``missing_links`` hold the diagonals that differ from the bend ``quads`` gives."""
+  them. With it, ``extra_links`` and ``missing_links`` hold the diagonals that differ from the bend ``quads`` gives.
+- Two quad diagonals in line carry a bend link all or none (``gpuc_build._long_diagonals``), as RE4 makes them;
+  ``quads`` takes the way that differs least, the others are extra or missing links."""
 import collections
 
 import numpy as np
@@ -32,8 +34,8 @@ def carry_flags(tris, flags, onto) -> list:
 
 
 def quads(tris, tri_uv, links, extra: bool = False) -> tuple | None:
-    """Return (faces, face corner UVs, diagonal bend) when the part's links are exactly those ``gpuc_build`` makes
-    from its triangles paired into quads, else None. ``links`` are (a, b, type) in part indices. With ``extra``,
+    """Return (faces, face corner UVs, diagonal bend, long bend) when the part's links are exactly those
+    ``gpuc_build`` makes from its triangles paired into quads, else None. ``links`` are (a, b, type) in part indices. With ``extra``,
     the links may differ from the faces' (``extra_links`` and ``missing_links`` give how), and an edge of more
     than two triangles (a non-manifold one) pairs the two whose other corners a shear link joins, as a quad's
     other diagonal; a triangle that pairs with none stays a triangle."""
@@ -78,21 +80,22 @@ def quads(tris, tri_uv, links, extra: bool = False) -> tuple | None:
             faces.append(t)
             uvs.append(tri_uv[k])
     want = {(min(a, b), max(a, b), int(t)) for a, b, t in links}
-    for bend in (True, False):
-        if {tuple(x) for x in links_of(faces, bend).tolist()} == want and len(want) == len(links):
-            return faces, np.concatenate(uvs).reshape(-1, 2), bend
+    ways = [(bend, long) for long in (False, True) for bend in (True, False)]
+    made = {w: {tuple(x) for x in links_of(faces, *w).tolist()} for w in ways}
+    for w in ways:
+        if made[w] == want and len(want) == len(links):
+            return faces, np.concatenate(uvs).reshape(-1, 2), *w
     if extra:
-        made = {bend: {tuple(x) for x in links_of(faces, bend).tolist()} for bend in (True, False)}
-        bend = min((True, False), key=lambda b: len(made[b] ^ want))
-        return faces, np.concatenate(uvs).reshape(-1, 2), bend
+        w = min(ways, key=lambda w: len(made[w] ^ want))
+        return faces, np.concatenate(uvs).reshape(-1, 2), *w
     return None
 
 
-def missing_links(faces, links, diagonal_bend: bool) -> set:
-    """The links, (a, b, type), that the faces give (the diagonals' bend links with ``diagonal_bend``) and ``links``
-    do not hold."""
+def missing_links(faces, links, diagonal_bend: bool, long_bend: bool = False) -> set:
+    """The links, (a, b, type), that the faces give (the diagonals' bend links with ``diagonal_bend``, two
+    diagonals' in line with ``long_bend``) and ``links`` do not hold."""
     have = {(min(int(a), int(b)), max(int(a), int(b)), int(t)) for a, b, t, *_ in links}
-    return {tuple(x) for x in links_of(faces, diagonal_bend).tolist()} - have
+    return {tuple(x) for x in links_of(faces, diagonal_bend, long_bend).tolist()} - have
 
 
 def diagonal_bends(faces) -> set:
@@ -100,9 +103,16 @@ def diagonal_bends(faces) -> set:
     return {tuple(x) for x in links_of(faces, True).tolist()} - {tuple(x) for x in links_of(faces, False).tolist()}
 
 
-def extra_links(faces, links, diagonal_bend: bool) -> set:
-    """The links, (a, b, type), that the faces do not give (the diagonals' bend links with ``diagonal_bend``)."""
-    made = {tuple(x) for x in links_of(faces, diagonal_bend).tolist()}
+def long_bends(faces) -> set:
+    """The bend links, (a, b, 2), of two quad diagonals in line that no other relation of the faces gives."""
+    return ({tuple(x) for x in links_of(faces, False, True).tolist()}
+            - {tuple(x) for x in links_of(faces, False).tolist()})
+
+
+def extra_links(faces, links, diagonal_bend: bool, long_bend: bool = False) -> set:
+    """The links, (a, b, type), that the faces do not give (the diagonals' bend links with ``diagonal_bend``, two
+    diagonals' in line with ``long_bend``)."""
+    made = {tuple(x) for x in links_of(faces, diagonal_bend, long_bend).tolist()}
     return {(min(int(a), int(b)), max(int(a), int(b)), int(t)) for a, b, t, *_ in links} - made
 
 
@@ -139,16 +149,19 @@ def triangles(faces, face_uv) -> tuple:
 
 
 class _Spec:
-    def __init__(self, faces, bend):
+    def __init__(self, faces, bend, long=None):
         self.faces = [tuple(f) for f in faces]
         self.diagonal_bend = bend
+        self.long_bend = long
 
 
-def links_of(faces, diagonal_bend: bool = True) -> np.ndarray:
-    """Every link (a, b, type), a < b, in the export's order."""
+def links_of(faces, diagonal_bend: bool = True, long_bend: bool = False) -> np.ndarray:
+    """Every link (a, b, type), a < b, in the export's order; ``long_bend`` adds the bend links of two diagonals in
+    line (``gpuc_build._long_diagonals``)."""
     n = max((max(f) for f in faces), default=-1) + 1
     bend = None if diagonal_bend else np.zeros(n, bool)
-    out = [(a, b, typ) for (a, b), typ, _ in gpuc_build._links(_Spec(faces, bend))]
+    long = np.ones(n, bool) if long_bend else None
+    out = [(a, b, typ) for (a, b), typ, _ in gpuc_build._links(_Spec(faces, bend, long))]
     return np.asarray(out, np.int64).reshape(-1, 3)
 
 

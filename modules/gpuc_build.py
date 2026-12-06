@@ -124,8 +124,9 @@ def _triangles(spec):
     return out
 
 
-def _relations(faces):
-    """Pair -> relation: 'Q' quad/triangle edge, 'diag' quad diagonal, 'bend' two steps along edges."""
+def _relations(faces, long_bend: bool = False):
+    """Pair -> relation: 'Q' quad/triangle edge, 'diag' quad diagonal, 'bend' two steps along edges; with
+    ``long_bend`` 'diag2' two quad diagonals in line (``_long_diagonals``)."""
     rel = {}
     for f in faces:
         n = len(f)
@@ -146,20 +147,48 @@ def _relations(faces):
             for b in sorted(nb[k]):
                 if b != a and b not in nb[a]:
                     rel.setdefault(frozenset((a, b)), "bend")
+    if long_bend:
+        for e in _long_diagonals(faces):
+            rel.setdefault(e, "diag2")
     return rel
 
 
+def _long_diagonals(faces) -> set:
+    """The far corners of two quads that meet at one corner alone, both sharing an edge with a third quad there:
+    two quad diagonals in line (on a grid, two cells across), as RE4's files link them."""
+    quads = [tuple(f) for f in faces if len(f) == 4]
+    around = collections.defaultdict(list)
+    for k, q in enumerate(quads):
+        for v in q:
+            around[v].append(k)
+    edges = [{frozenset((q[i], q[(i + 1) % 4])) for i in range(4)} for q in quads]
+    out = set()
+    for c, ks in around.items():
+        for x, i in enumerate(ks):
+            for j in ks[x + 1:]:
+                if edges[i] & edges[j] or not any(edges[k] & edges[i] and edges[k] & edges[j]
+                                                  for k in ks if k not in (i, j)):
+                    continue
+                a, e = quads[i][(quads[i].index(c) + 2) % 4], quads[j][(quads[j].index(c) + 2) % 4]
+                if a != e:
+                    out.add(frozenset((a, e)))
+    return out
+
+
 # link types per relation: structural 0, shear 1, bend 2; a quad diagonal carries both 1 and 2
-LINK_TYPES = {"Q": (0,), "diag": (1, 2), "bend": (2,)}
+LINK_TYPES = {"Q": (0,), "diag": (1, 2), "bend": (2,), "diag2": (2,)}
 
 
 def _links(spec):
     """(pair, type, relation) in pair order; a diagonal whose first particle is off in ``spec.diagonal_bend``
-    carries its shear link alone."""
-    rel = _relations(spec.faces)
+    carries its shear link alone, and two diagonals in line are linked where their first particle is on in
+    ``spec.long_bend`` (absent: nowhere)."""
+    long = getattr(spec, "long_bend", None)
+    rel = _relations(spec.faces, long is not None and bool(np.any(long)))
     bend = getattr(spec, "diagonal_bend", None)
     return [(tuple(sorted(e)), typ, r) for e, r in sorted(rel.items(), key=lambda x: tuple(sorted(x[0])))
-            for typ in LINK_TYPES[r] if not (r == "diag" and typ == 2 and bend is not None and not bend[min(e)])]
+            for typ in LINK_TYPES[r] if not (r == "diag" and typ == 2 and bend is not None and not bend[min(e)])
+            and not (r == "diag2" and not long[min(e)])]
 
 
 def _colour(items, key=lambda x: x):
@@ -604,4 +633,5 @@ def _template_link_tails(t):
         default = by_type[typ].most_common(1)[0][0] if by_type[typ] else bytes.fromhex("ffffffffffffff0f")
         for r in ("Q", "diag", "bend"):
             tails[(typ, r)] = c[(typ, r)].most_common(1)[0][0] if c[(typ, r)] else default
+        tails[(typ, "diag2")] = tails[(typ, "bend")]
     return tails

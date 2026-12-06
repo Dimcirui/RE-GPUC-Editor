@@ -690,6 +690,13 @@ def _diagonal_bend(self, context):
     _regrid(self, context)
 
 
+def _long_bend(self, context):
+    """Long Diagonal Bend set, as Diagonal Bend (``_diagonal_bend``)."""
+    from . import structure
+    structure.set_diagonal_bend(self.id_data, long=True)
+    _regrid(self, context)
+
+
 def _through(what: str) -> list:
     # numbered so a file saved with the old on / off switch reads as Other Meshes / Nothing
     return [("BEHIND", "Nothing", f"{what} hidden behind every mesh", 0),
@@ -749,6 +756,10 @@ class REE_GPUC_Part(bpy.types.PropertyGroup):
                                             "Off: the diagonals carry shear links alone, as some files are made. "
                                             "Set, it gives every diagonal's bend link or none; Remove Links and Add "
                                             "Link in Edit Mode change single ones. Attach to Bones finds it")
+    long_bend: BoolProperty(name="Long Diagonal Bend", default=False, update=_long_bend,
+                            description="Give a bend link (type 2) across two quads that meet at a corner, along their "
+                                        "diagonals (two cells across), as RE4's files have. Set, it gives every such "
+                                        "link or none. Attach to Bones finds it")
     uv_tile: IntProperty(name="UV tile", description="The part's place on the grid UV (u from this to this + 1)")
     # the part block (section 6); its config index and name hash follow from the hierarchy and the name
     part_name: StringProperty(update=_shared("part_name"), name="Name", default="_p000", description="The part block's name (usually _p000, _p001, ...)")

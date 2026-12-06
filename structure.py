@@ -8,7 +8,7 @@ Maintenance constraints:
 - Links come from the faces (``topology.links_of``, the diagonals' bend links as Diagonal Bend gives them); the
   links the faces did not give before stay while both their particles do, and the ones they gave that the Part
   did not hold stay away, a diagonal's bend link too. Diagonal Bend set again gives every diagonal's bend link or
-  none (``set_diagonal_bend``). An edge may have more than two
+  none (``set_diagonal_bend``), Long Diagonal Bend every two diagonals' in line or none. An edge may have more than two
   faces. A new link takes the commonest tail of its shape on the Part,
   a new triangle the export's tangent flags for its UVs (``gpuc_build.tangent_flags``).
 - Every change ends in ``canon.build_mesh``, which numbers the particles again."""
@@ -170,8 +170,8 @@ def _links(obj, faces, co, keep, old) -> tuple:
     particles are kept, between them before too, keeps its tail and whether it is its own; a new one takes its
     shape's tail on the Part. A link the old faces did not give (one its file adds) stays while both its
     particles do, and one they gave that the Part did not hold stays away between the same two."""
-    bend = obj.ree_gpuc_part.diagonal_bend
-    ln = topology.links_of(faces, bend)
+    bend, long = obj.ree_gpuc_part.diagonal_bend, obj.ree_gpuc_part.long_bend
+    ln = topology.links_of(faces, bend, long)
     before = {(min(int(a), int(b)), max(int(a), int(b)), int(t)): (int(s), tuple(map(float, tail)), bool(own))
               for (a, b, t, s), tail, own in zip(old["links"], old["tails"], old["own"])}
     shape_tail = [getattr(obj.ree_gpuc_part, n).tail() for n in gp.SHAPES]
@@ -191,14 +191,14 @@ def _links(obj, faces, co, keep, old) -> tuple:
     if old.get("faces") is not None:
         now = {k: v for v, k in enumerate(keep) if k >= 0}
         gone = set()
-        for a, b, t in topology.missing_links(old["faces"], old["links"], bend):
+        for a, b, t in topology.missing_links(old["faces"], old["links"], bend, long):
             if a in now and b in now:
                 gone.add((min(now[a], now[b]), max(now[a], now[b]), t))
         if gone:
             kept = [k for k, (a, b, t, _) in enumerate(out) if (min(a, b), max(a, b), t) not in gone]
             out, tails, owns = [out[k] for k in kept], [tails[k] for k in kept], [owns[k] for k in kept]
         made = {(int(a), int(b), int(t)) for a, b, t, _ in out}
-        for a, b, t in sorted(topology.extra_links(old["faces"], old["links"], bend)):
+        for a, b, t in sorted(topology.extra_links(old["faces"], old["links"], bend, long)):
             if a in now and b in now:
                 na, nb = sorted((now[a], now[b]))
                 if (na, nb, t) not in made:
@@ -210,17 +210,18 @@ def _links(obj, faces, co, keep, old) -> tuple:
             np.asarray(owns, bool))
 
 
-def set_diagonal_bend(obj) -> None:
-    """A Part with faces that does not follow its bones, after Diagonal Bend is set: every quad diagonal gets its
-    bend link, at the Bend shape's tail, or loses it; its other links stay. The export then writes its file again."""
+def set_diagonal_bend(obj, long: bool = False) -> None:
+    """A Part with faces that does not follow its bones, after Diagonal Bend (``long``: Long Diagonal Bend) is set:
+    every quad diagonal (two in line) gets its bend link, at the Bend shape's tail, or loses it; its other links
+    stay. The export then writes its file again."""
     if not canon.locked(obj):
         return
     d = canon.load(obj)
     if d.get("faces") is None:
         return
-    bends = topology.diagonal_bends(d["faces"])
+    bends = topology.long_bends(d["faces"]) if long else topology.diagonal_bends(d["faces"])
     held = [(min(int(a), int(b)), max(int(a), int(b)), int(t)) for a, b, t, _ in d["links"]]
-    if obj.ree_gpuc_part.diagonal_bend:
+    if obj.ree_gpuc_part.long_bend if long else obj.ree_gpuc_part.diagonal_bend:
         add = sorted(bends - set(held))
         keep = np.arange(len(held))
     else:
@@ -406,7 +407,8 @@ def attach_to_bones(obj, force: bool = False) -> str:
     if canon.LINK_EDITS_KEY in obj.keys():               # the grid takes the file's links
         del obj[canon.LINK_EDITS_KEY]
     grid_props = ("rows", "cols", "closed", "sub_rows", "sub_cols")
-    settings = {"other_diagonal": p.other_diagonal, "diagonal_bend": p.diagonal_bend, "link_preset": p.link_preset,
+    settings = {"other_diagonal": p.other_diagonal, "diagonal_bend": p.diagonal_bend, "long_bend": p.long_bend,
+                "link_preset": p.link_preset,
                 "root_joint": p.root_joint, **{k: getattr(p, k) for k in grid_props}}
     tails = {s: tuple(getattr(getattr(p, s), n) for n in ("k", "k2", "lo", "hi", "conditional")) for s in gp.SHAPES}
     own = {(int(min(to[a], to[b])), int(max(to[a], to[b])), int(t)): gp.tail_bytes(*map(float, tail))
@@ -420,6 +422,7 @@ def attach_to_bones(obj, force: bool = False) -> str:
         for k, v in saved.items():
             obj[k] = v
         p.other_diagonal, p.diagonal_bend = settings["other_diagonal"], settings["diagonal_bend"]
+        p.long_bend = settings["long_bend"]
         p.link_preset = settings["link_preset"]
         for k in grid_props:
             setattr(p, k, settings[k])
@@ -453,7 +456,7 @@ def attach_to_bones(obj, force: bool = False) -> str:
             first = next(n for n in lay["nodes"] if n)
             parent = arm.data.bones[first].parent
             p.root_joint = parent.name if parent is not None else first
-        p.diagonal_bend = lay["diagonal_bend"]
+        p.diagonal_bend, p.long_bend = lay["diagonal_bend"], lay.get("long_bend", False)
         count = collections.defaultdict(collections.Counter)
         for a, b, t, s in gl:
             count[gp.SHAPES[s]][own[(int(a), int(b), int(t))]] += 1
@@ -723,7 +726,7 @@ def from_mesh(src, coll, config=None) -> tuple:
     shape_tail = [getattr(p, s).tail() for s in gp.SHAPES]
     game = _game_space(co, arm)
     links = []
-    for a, b, t in topology.links_of(faces, p.diagonal_bend).tolist():
+    for a, b, t in topology.links_of(faces, p.diagonal_bend, p.long_bend).tolist():
         links.append((a, b, t, 2 if t == 1 else 3 if t != 0 else
                       (0 if gpuc_build.direction(game[a], game[b]) == "vert" else 1)))
     links = np.asarray(links, np.int64).reshape(-1, 4)

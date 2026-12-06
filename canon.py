@@ -123,7 +123,7 @@ def has(obj) -> bool:
 
 
 GRID_KEYS = ("rows", "cols", "closed", "sub_rows", "sub_cols", "node_rows", "node_cols", "node_co", "base_co",
-             "rest_offset", "centre", "diagonal_bend", "anchor_rows", "anchor_gap", "hem_rows", "mask", "slits",
+             "rest_offset", "centre", "diagonal_bend", "long_bend", "anchor_rows", "anchor_gap", "hem_rows", "mask", "slits",
              "row_steps", "col_steps", "side_cols", "skin_style")
 
 
@@ -174,6 +174,7 @@ def _load_grid(c, obj, vals) -> dict:
             "anchor_rows": int(c.get("anchor_rows", 0)), "anchor_gap": float(c.get("anchor_gap", 0.01)),
             "hem_rows": int(c.get("hem_rows", 0)),
             "skin": skin, "skin_w": skin_w, "centre": centre, "diagonal_bend": obj.ree_gpuc_part.diagonal_bend,
+            "long_bend": obj.ree_gpuc_part.long_bend,
             **{f: f32(vals[f]) if f in vals else np.full(n, DEFAULTS[f], np.float32) for f in FIELD_NAMES}}
 
 
@@ -429,7 +430,8 @@ def links(d: dict) -> np.ndarray:
     if d["locked"]:
         return d["links"]
     sh = shape(d)
-    key = (d["rows"], d["cols"], d["closed"], d.get("diagonal_bend", True), sh.mask, sh.slits)
+    key = (d["rows"], d["cols"], d["closed"], d.get("diagonal_bend", True), sh.mask, sh.slits,
+           bool(d.get("long_bend", False)))
     if key not in _grid_links:
         _grid_links[key] = grid.links(*key)
     return _grid_links[key]
@@ -439,7 +441,7 @@ def links(d: dict) -> np.ndarray:
 # by hand (their links follow the shape's tail, the others keep their own); ``load`` reads it, ``store`` drops it
 EDITED_KEY = "ree_gpuc_tails_edited"
 # on a Part made from bones: links whose tail is not their shape's, kept from a rebuilt file:
-# {"grid": [rows, cols, closed, diagonal bend], shape: {"links": [index into links()], "tails": [k, k2, lo, hi, ...]}};
+# {"grid": [rows, cols, closed, diagonal bend + 2 x long diagonal bend], shape: {"links": [index into links()], "tails": [k, k2, lo, hi, ...]}};
 # setting a shape's tail drops its entry, a grid of other links ignores them all
 OVERRIDES_KEY = "ree_gpuc_link_overrides"
 # on a Part made from bones: links removed from its grid and added to it, while the grid is the same:
@@ -482,7 +484,8 @@ def set_link_edits(obj, g, drop, adds) -> None:
 
 
 def _grid_key(d: dict) -> list:
-    key = [int(d["rows"]), int(d["cols"]), int(bool(d["closed"])), int(bool(d.get("diagonal_bend", True)))]
+    key = [int(d["rows"]), int(d["cols"]), int(bool(d["closed"])),
+           int(bool(d.get("diagonal_bend", True))) + 2 * int(bool(d.get("long_bend", False)))]
     sh = shape(d)
     if not sh.plain:                                    # a grid with a shape: its mask and slits too
         key += [len(sh.mask), *sh.mask, *(x for cut in sh.slits for x in cut)]

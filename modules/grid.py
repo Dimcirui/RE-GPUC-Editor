@@ -314,13 +314,16 @@ def particle_uv(rows: int, cols: int, closed: bool, tile: int = 0, sh: Shape | N
     return np.column_stack([tile + c / span, 1.0 - r / (rows - 1)])
 
 
-def links(rows: int, cols: int, closed: bool, diagonal_bend: bool = True, mask=(), slits=()) -> np.ndarray:
+def links(rows: int, cols: int, closed: bool, diagonal_bend: bool = True, mask=(), slits=(),
+          long_bend: bool = False) -> np.ndarray:
     """Every link as (a, b, type, shape index into SHAPES), a < b, in the generator's order; without
-    ``diagonal_bend`` the diagonals carry no bend link. With a ``mask`` or ``slits``, of the grid's ``shape``."""
+    ``diagonal_bend`` the diagonals carry no bend link, with ``long_bend`` two diagonals in line (two cells across)
+    carry one. With a ``mask`` or ``slits``, of the grid's ``shape``."""
     out = []
     sh = shape(rows, cols, closed, mask, slits)
     bend = None if diagonal_bend else np.zeros(len(sh), bool)
-    for (a, b), typ, rel in gpuc_build._links(_Spec(sh.faces, bend)):
+    long = np.ones(len(sh), bool) if long_bend else None
+    for (a, b), typ, rel in gpuc_build._links(_Spec(sh.faces, bend, long)):
         ca, cb = sh.point[a] % cols, sh.point[b] % cols
         if rel == "Q":
             kind = 0 if ca == cb else 1
@@ -335,9 +338,10 @@ def links(rows: int, cols: int, closed: bool, diagonal_bend: bool = True, mask=(
 class _Spec:
     """What gpuc_build._links reads of a ClothSpec."""
 
-    def __init__(self, quads, diagonal_bend=None):
+    def __init__(self, quads, diagonal_bend=None, long_bend=None):
         self.faces = [tuple(f) for f in quads]
         self.diagonal_bend = diagonal_bend
+        self.long_bend = long_bend
 
 
 def normals(co, rows: int, cols: int, closed: bool) -> np.ndarray:

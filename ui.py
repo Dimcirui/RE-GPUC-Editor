@@ -767,6 +767,7 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
             col.prop(p, "flip_normals")
             col.prop(p, "other_diagonal")
             col.prop(p, "diagonal_bend")
+            col.prop(p, "long_bend")
 
 
 def _block_settings(layout, obj, re4_part, re4_kept) -> None:

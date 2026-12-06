@@ -306,7 +306,7 @@ def _skin_row(full, geo, i) -> tuple:
 def _part_geometry(obj, d, arm) -> dict:
     """What the exports write of a Part, in its own particle indices: faces, each face's corner UVs in [0, 1], the
     triangles' tangent flags, the skin (node indices, 255ths, the shares the driven joints take; ``compact``: drop
-    the empty slots) and the diagonal bend. A Part from a file must have faces (``canon.editable``)."""
+    the empty slots) and the diagonal bends. A Part from a file must have faces (``canon.editable``)."""
     faces, corner, at, uv = list(d["faces"]), np.clip(d["face_uv"], 0.0, 1.0), 0, []
     for f in faces:
         uv.append([tuple(map(float, p)) for p in corner[at:at + len(f)]])
@@ -320,7 +320,7 @@ def _part_geometry(obj, d, arm) -> dict:
     # a Part that follows its bones keeps its grid's empty skin slots and gives its joints the unrounded shares
     return {"faces": faces, "uv": uv, "flags": [int(x) for x in d["tri_flags"]], "idx": d["skin"], "u8": u8,
             "share": w / np.maximum(w.sum(1, keepdims=True), 1e-9), "compact": not d.get("attached"),
-            "bend": obj.ree_gpuc_part.diagonal_bend}
+            "bend": obj.ree_gpuc_part.diagonal_bend, "long": obj.ree_gpuc_part.long_bend}
 
 
 JOINT_INDICES = [("FILE", "As Imported", "Keep the driven joints' indices from the imported file. Use when the "
@@ -1066,6 +1066,7 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                  if any(o in file_start for o in b) else (1, 0))
     order = [o for b in grouped for o in b]
     positions, sim_weight, skin_bones, skin_w, faces, uvs, bend, tri_flags = [], [], [], [], [], [], [], []
+    long = []                                         # each particle's Part's Long Diagonal Bend
     hints = []                                        # each particle's normal as the Part holds it (``ClothSpec``)
     vals, run = [None] * len(part_objs), [0] * len(part_objs)
     shapes, starts, new_of, fresh, base, cut = {}, {}, {}, set(), 0, 0
@@ -1109,12 +1110,13 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                 if x > 0:
                     skinned[idx[j]].append((base + i, float(x)))
         bend.append(np.full(n, geo["bend"]))
+        long.append(np.full(n, geo["long"]))
         for (a, b, t, _), tail in zip(canon.links(d), canon.link_tails(obj, d)):
             shapes[(base + int(a), base + int(b), int(t))] = gp.tail_bytes(*map(float, tail))   # float32 rounds
         if d.get("faces") is not None:                # links its faces do not give, as the Part holds them
             drop.update((base + a, base + b, t)
-                        for a, b, t in topology.missing_links(d["faces"], d["links"], geo["bend"]))
-            more = topology.extra_links(d["faces"], d["links"], geo["bend"])
+                        for a, b, t in topology.missing_links(d["faces"], d["links"], geo["bend"], geo["long"]))
+            more = topology.extra_links(d["faces"], d["links"], geo["bend"], geo["long"])
             for a, b, t, _ in canon.links(d):
                 if (min(int(a), int(b)), max(int(a), int(b)), int(t)) in more:
                     extra.append((base + int(a), base + int(b), int(t), shapes[(base + int(a), base + int(b), int(t))]))
@@ -1259,11 +1261,11 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
     welds = _weld_links(coll, starts)
     rows = [np.arange(run[k], run[k] + len(vals[k]["sim_weight"])) for k in range(len(part_objs))]
     positions, hints = np.vstack(positions), np.vstack(hints)
-    sim_weight, bend = np.concatenate(sim_weight), np.concatenate(bend)
+    sim_weight, bend, long = np.concatenate(sim_weight), np.concatenate(bend), np.concatenate(long)
     if (perm != np.arange(base)).any():
         inv = np.argsort(perm)
         pair = lambda a, b: (int(min(perm[a], perm[b])), int(max(perm[a], perm[b])))  # noqa: E731
-        positions, hints, sim_weight, bend = positions[inv], hints[inv], sim_weight[inv], bend[inv]
+        positions, hints, sim_weight, bend, long = positions[inv], hints[inv], sim_weight[inv], bend[inv], long[inv]
         skin_bones, skin_w = [skin_bones[i] for i in inv], [skin_w[i] for i in inv]
         batch_of = batch_of[inv] if batch_of is not None else None
         faces = [tuple(int(perm[v]) for v in face) for face in faces]
@@ -1276,6 +1278,7 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
         rows = [perm[r] for r in rows]
     spec = gpuc_build.ClothSpec(positions, sim_weight, skin_bones, skin_w, faces, uvs,
                                 outputs, bend, batch_of, tri_flags, hints)
+    spec.long_bend = long
     skin_table = sorted({b for row, w in zip(skin_bones, skin_w) for b, x in zip(row, w) if x})
     if not is_re4 and len(skin_table) > gpuc.skin_limit(layout):
         raise ExportError(f"{len(skin_table)} bones skin the cloth's particles, and {game_name(ext)} files take "
@@ -2405,9 +2408,9 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         if editable:
             quads = topology.quads(data["tris"], data["tri_uv"], data["links"][:, :3].tolist(), extra=True)
         if quads is not None:
-            data["faces"], data["face_uv"], bend = quads
-            more = topology.extra_links(data["faces"], data["links"], bend)
-            less = topology.missing_links(data["faces"], data["links"], bend)
+            data["faces"], data["face_uv"], bend, long = quads
+            more = topology.extra_links(data["faces"], data["links"], bend, long)
+            less = topology.missing_links(data["faces"], data["links"], bend, long)
             if more:
                 notes.append(f"{block['part_name'] or f'part {i}'}: {len(more)} links its faces do not give are kept, "
                              f"each between its own two particles")
@@ -2428,7 +2431,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         for k, piece in enumerate(pieces or [data]):
             piece["tile"] = len(props.parts(coll))
             if quads is not None:
-                piece["diagonal_bend"] = bend
+                piece["diagonal_bend"], piece["long_bend"] = bend, long
             keys = {canon.FILE_KEY: i, **({canon.RE4_INDEX_KEY: i} if is_re4 else {}),
                     **({canon.FILE_PIECE_KEY: k} if pieces else {})}
             obj = _new_locked_part(coll, arm, cfg_objs[min(block["config"], len(cfg_objs) - 1)], block, piece,
@@ -2564,7 +2567,7 @@ def _new_locked_part(coll, arm, config, block, data, keys=None) -> bpy.types.Obj
     p.armature, p.uv_tile = arm, data["tile"]
     p.config = config
     if "diagonal_bend" in data:                  # before its links are stored: they hold the diagonals that differ
-        p.diagonal_bend = data["diagonal_bend"]
+        p.diagonal_bend, p.long_bend = data["diagonal_bend"], data["long_bend"]
     for k, v in (keys or {}).items():
         obj[k] = v
     canon.fit_ranges(obj, data)
@@ -2785,10 +2788,13 @@ def _recognise(f: dict, i: int, bones: list, above=None, heads=None) -> tuple:
         order[to] = np.arange(n)
         mine = {(int(min(to[a], to[b])), int(max(to[a], to[b])), t): tail for (a, b, t), tail in own.items()}
         gl = None
-        for bend in (True, False):
-            cand = grid.links(rows, cols, closed, bend, sh.mask, sh.slits)
-            if len(cand) == len(mine) and {(int(a), int(b), int(t)) for a, b, t, _ in cand} == set(mine):
-                gl = cand
+        for long in (False, True):
+            for bend in (True, False):
+                cand = grid.links(rows, cols, closed, bend, sh.mask, sh.slits, long)
+                if len(cand) == len(mine) and {(int(a), int(b), int(t)) for a, b, t, _ in cand} == set(mine):
+                    gl = cand
+                    break
+            if gl is not None:
                 break
         if gl is None:
             if rank < 1:
@@ -2800,7 +2806,7 @@ def _recognise(f: dict, i: int, bones: list, above=None, heads=None) -> tuple:
             if step > rank:
                 rank, why = step, why_not
             continue
-        lay.update(mask=list(sh.mask), slits=[tuple(x) for x in sh.slits], order=order.tolist())
+        lay.update(mask=list(sh.mask), slits=[tuple(x) for x in sh.slits], order=order.tolist(), long_bend=long)
         across = lay.pop("across", False)               # its columns run across the chains: another may not
         own_order = bool((to == np.arange(n)).all())    # the file's particles in the grid's order (one we wrote)
         if own_order and not across:
@@ -3084,7 +3090,7 @@ def _rebuild_generated(path: str, mesh_coll, force: bool = False) -> tuple:
         p = obj.ree_gpuc_part
         p.link_preset = _preset_of(p)
         p.other_diagonal = _other_diagonal(f, sel, lay)
-        p.diagonal_bend = lay["diagonal_bend"]
+        p.diagonal_bend, p.long_bend = lay["diagonal_bend"], lay.get("long_bend", False)
         if block["use_root_joint"] and block["root_hash"] not in by_hash:
             obj[ROOT_HASH_KEY] = gp.signed(block["root_hash"])
         d = canon.recipe(obj)
