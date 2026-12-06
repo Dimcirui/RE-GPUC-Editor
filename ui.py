@@ -214,9 +214,6 @@ class REE_GPUC_PT_simulate(_Sidebar, bpy.types.Panel):
         from . import sim
         layout = self.layout
         st, s = context.scene.ree_gpuc_sim, context.scene.ree_gpuc
-        if props.is_re4(s.target):
-            layout.label(text="Preview simulation is not available for RE4 cloth", icon="INFO")
-            return
         row = layout.row(align=True)
         running = sim.running()
         row.operator("ree_gpuc.simulate", text="Stop" if running else "Simulate",

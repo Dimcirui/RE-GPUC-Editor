@@ -7,6 +7,7 @@
 ### New
 - **Edit imported RE4 cloths** — paint their skin and edit their particles and faces in Edit Mode; the export writes the file again from the Parts, keeping its names, Configs, colliders and driven joints. **Import an RE4 cloth again if an earlier version imported it.**
 - **RE4 names, Configs and colliders** — an imported RE4 cloth's Part names, root joints and Configs can be changed, and, imported with its mesh, its colliders edited as objects.
+- **RE4 preview** — the preview simulation runs on RE4 cloth, an approximation of the game's.
 - **RE4 cloth with its mesh** — import an RE4 file with the mesh's collection: its skin names the armature's bones, it follows the pose, and it takes new Parts from bones or from a mesh.
 - **Dragon's Dogma 2** — `.gpuc.260421224` files import, edit and export like Onimusha's, and new cloth exports for DD2, tied to its `.mesh`'s path and size.
 - **Mesh Path** — a Header setting for RE9, Onimusha and DD2: the `.mesh` the cloth is for, as its prefab names it. Set it to move a cloth to a renamed mesh; new cloth takes the exported `.mesh`'s path and size, and an imported file's path is filled in.

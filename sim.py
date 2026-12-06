@@ -23,7 +23,8 @@ the simulation weight):
      towards it.
 The per-iteration stiffness is 1 - (1 - k)^(1 / LoopCount), so LoopCount spreads the correction but leaves its
 total to k. The display (shown()) takes the Config's BlendWeight of the simulated offset from the skinned place
-(the game blends the cloth bones' matrices so; the state itself is not blended)."""
+(the game blends the cloth bones' matrices so; the state itself is not blended). An RE4 Config is read through
+_RE4Config."""
 import math
 
 import bpy
@@ -58,14 +59,36 @@ def invalidate(obj):
     _state.pop(obj.name, None)
 
 
+class _RE4Config:
+    """An RE4 Config read as the preview reads a Config: its six values (props.RE4_CONFIG_FIELDS) by the runtime
+    names they line up with, its BlendAmounts as Overwrite, no curves, speed limits or second damping, the side of
+    a collider from the skinned places."""
+    overwrite_translation = overwrite_rotation = True
+    translation_speed = rotation_speed = 0.0
+    use_speed_limit = use_angular_speed_limit = second_damping = False
+    info_state = 1
+
+    def __init__(self, cfg):
+        self.velocity_damping, self.blend_translation, self.blend_rotation =             cfg.re4_value_24, cfg.re4_value_28, cfg.re4_value_2c
+        self.simulation_strength, self.blend_weight, self.gravity_factor =             cfg.re4_value_30, cfg.re4_value_34, cfg.re4_value_38
+
+
+def config(obj):
+    """The Part's Config as the preview reads it, else None."""
+    cfg_obj = obj.ree_gpuc_part.config
+    if not props.is_config(cfg_obj):
+        return None
+    return _RE4Config(cfg_obj.ree_gpuc_config) if props.is_re4_object(obj) else cfg_obj.ree_gpuc_config
+
+
 def shown(obj):
     """Where the part's particles are drawn while simulated: the Config's BlendWeight of the simulated offset from
     the skinned place. None when it is not being simulated."""
     st = _state.get(obj.name)
     if st is None:
         return None
-    cfg_obj = obj.ree_gpuc_part.config
-    bw = cfg_obj.ree_gpuc_config.blend_weight if props.is_config(cfg_obj) else 1.0
+    cfg = config(obj)
+    bw = cfg.blend_weight if cfg is not None else 1.0
     return st["skin"] + min(max(bw, 0.0), 1.0) * (st["x"] - st["skin"])
 
 
@@ -329,7 +352,7 @@ def step(obj, scene, t: float) -> None:
     skin = _skinned(obj, d, s.follow_pose)
     normal = draw.particle_normals(obj, d, skin)
     cfg_obj = obj.ree_gpuc_part.config
-    cfg = cfg_obj.ree_gpuc_config if props.is_config(cfg_obj) else None
+    cfg = config(obj)
     state = cfg.info_state if cfg else 1
     strength_k = cfg.simulation_strength if cfg else 1.0
     w = np.minimum(1.0, max(strength_k, 0.0) * np.clip(vals["sim_weight"].astype(float), 0.0, 1.0))
@@ -530,8 +553,6 @@ def add_force(scene, kind: str, location=(0.0, 0.0, 0.0), coll=None) -> bpy.type
 
 
 def start(scene) -> None:
-    if props.is_re4(scene.ree_gpuc.target):
-        raise ValueError("RE4 currently supports shape editing only; simulation preview is not supported")
     if scene.ree_gpuc_sim.use_gravity and force_object(scene, "CONSTANT") is None:
         add_force(scene, "CONSTANT", coll=scene.ree_gpuc.target)
     _state.clear()

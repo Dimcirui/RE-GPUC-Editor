@@ -1689,7 +1689,7 @@ class REE_GPUC_OT_simulate(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return sim.running() or (not props.is_re4(_settings(context).target) and bool(sim.parts(context.scene)))
+        return sim.running() or bool(sim.parts(context.scene))
 
     def execute(self, context):
         if sim.running():

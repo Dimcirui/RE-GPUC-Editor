@@ -23,7 +23,7 @@ This addon allows for creating, editing, importing and exporting RE Engine GPU c
 | **Monster Hunter Wilds** | Full | Best result |
 | **Resident Evil Requiem (RE9)** | Full | Basic |
 | **Onimusha: Way of the Sword** | Full | Basic |
-| **Resident Evil 4** | Full | Not supported |
+| **Resident Evil 4** | Full | Basic |
 | **Dragon's Dogma 2** | Full | Basic |
 
 ## Requirements
@@ -164,7 +164,7 @@ The GPUC: Presets panel saves Header, Config and Part values as JSON presets, an
 
 * Each Part's particle values (Simulation weight, Collision radius, Inverse mass, Max distance, Backstop radius), link settings, friction, bounce, stickiness and collision masks, the Configs' RE4 values and the Header's Max Velocity are written.
 * The Config values, the Header's Collision Iterations and Solver Iterations and the Part's Long Range Attachment Stretchiness are named by what they may do; their effects are unknown. Simulation Strength or Blend Weight at 0 leaves the mesh unmoved. Fields RE4 does not have (CLSP flags, curves, OBB) are hidden.
-* Capsules, spheres and planes are written as colliders, each joint by its bone's name. A plane (Collision From Bones with Plane) is endless, through its joint facing its Normal (+Y by default). The simulation cannot be previewed.
+* Capsules, spheres and planes are written as colliders, each joint by its bone's name. A plane (Collision From Bones with Plane) is endless, through its joint facing its Normal (+Y by default). The preview simulation only approximates the game's: it reads the six Config values by the names above.
 
 **Imported files** need no Mesh Collection. Imported with the RE4 mesh's collection (from RE Mesh Editor), the skin names its bones and the Parts follow the armature; without it, the skin bones are places in the mesh's bone list (#0, #1, ...) and the shape cannot be posed.
 
