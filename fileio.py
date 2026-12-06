@@ -1,9 +1,11 @@
 """Import .gpuc files as cloths (a new cloth, its Parts attached to bones or not; Update Existing) and export cloths
 as .gpuc.
 
-Wilds, RE9 and Onimusha files share blocks and records; their headers (``gp.header_fields``), RE9's skin indices
-(``gpuc.read_skin``) and Onimusha's section table differ. RE4 Parts are not attached to bones; a cloth made
-from bones exports for RE4 through ``re4_build``. The header's ``game`` decides which layout an export writes.
+Wilds, RE9, Onimusha and DD2 files share blocks and records; their headers (``gp.header_fields``), RE9's and DD2's
+skin indices (``gpuc.read_skin``) and Onimusha's section table differ. A DD2 file is RE9's layout: its game is known
+from its extension (``read_file``) or, stored on an imported cloth, from ``RAW_GAME_KEY``. RE4 Parts are not
+attached to bones; a cloth made from bones exports for RE4 through ``re4_build``. The header's ``game`` decides
+which layout an export writes.
 
 Maintenance constraints:
 - Game model space = ``ROTATE_BACK`` (-90 deg about X) x the armature's ``matrix_world`` x armature space, as the
@@ -94,7 +96,7 @@ def import_params(path: str, merge=None, arm=None, configs=True, parts=True, val
     with no target. Part blocks go to the Parts by name order; particles stay the editor's own."""
     if path.endswith(re4.EXT):
         raise ImportProblem("RE4 imports as a new cloth only")
-    r = gp.read(open(path, "rb").read())
+    r = gp.read(read_file(path))
     notes = []
     coll = merge or generate.new_collection(file_stem(path), arm)
     head = props.header(coll) or generate.new_header(coll, arm)
@@ -392,7 +394,8 @@ def matching_meshes(folder: str, arm) -> list:
 
 
 FORCE_HINT = "or turn on Force Export to export without one"
-MESH_GAMES = {"241111606": gp.EXT, "250925211": gp.RE9_EXT, "260209350": gp.ONI_EXT}   # a .mesh version's .gpuc
+MESH_GAMES = {"241111606": gp.EXT, "250925211": gp.RE9_EXT, "260209350": gp.ONI_EXT,   # a .mesh version's .gpuc
+              "260421070": gp.DD2_EXT}
 
 
 def mesh_game_problem(found: str, game: str) -> str:
@@ -831,8 +834,23 @@ def _drive_vertices(g, head, coll, arm, mesh_coll, mesh_path, notes) -> None:
     if err.max() > 1e-3:
         notes.append(f"{int((err > 1e-3).sum())} driven vertices sit up to {err.max() * 1000:.1f} mm off after "
                      f"packing (far from the cloth?)")
-    if ext != gp.ONI_EXT:
+    if ext not in (gp.ONI_EXT, gp.DD2_EXT):
         notes.append(f"Drive Mesh Vertices is experimental for {game_name(ext)}")
+
+
+def _for_mesh(g, mesh_path, notes) -> None:
+    """Write into a DD2 header the hash of the .mesh's path and its size (Unkn Param 0 / 12 and 16), which tie the
+    cloth to that mesh; the path is the one under natives/STM, in that folder's case."""
+    ext = gp.ext_of(g.layout)
+    rp = gpuc_build.mesh_resource_path(mesh_path) if mesh_path else ""
+    if not rp:
+        why = "no .mesh was found" if not mesh_path else f"{os.path.basename(mesh_path)} is not under natives/STM"
+        notes.append(f"{why}: the header keeps Unkn Param 0, 12 and 16, which DD2 takes as the mesh's path hash and "
+                     f"size, so the game may not use the cloth")
+        return
+    struct.pack_into("<Q", g.header, gp.header_fields(ext)["unk04"][0], gpuc_build.mesh_path_hash(rp))
+    struct.pack_into("<I", g.header, gp.header_fields(ext)["unk4c"][0], os.path.getsize(mesh_path))
+    notes.append(Info(f"Made for {rp}: the mesh path in the prefab must have the same case"))
 
 
 def export_weighted(coll, arm, mesh_coll, mesh_file, gpuc_path, notes) -> list[str]:
@@ -1249,6 +1267,8 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
         struct.pack_into("<I", built.header, gp.offset_of(ext, name), v)
     if vertices:
         _drive_vertices(built, head, coll, arm, mesh_coll, find_mesh(coll, mesh_file, gpuc_path)[0], notes)
+    if ext == gp.DD2_EXT:
+        _for_mesh(built, find_mesh(coll, mesh_file, gpuc_path)[0], notes)
     data = built.build()
     gpuc.Gpuc(data, layout)                                   # raises if the output does not parse back
     if source is not None:
@@ -1870,6 +1890,7 @@ def _write_blocks(g, h, cfg_objs, part_objs, part_vals, notes, arm=None, starts=
 # --- imported cloths ------------------------------------------------------------------------------------------
 
 RAW_KEY = "ree_gpuc_raw"                 # on the header of an imported cloth: its file (base64)
+RAW_GAME_KEY = "ree_gpuc_raw_game"       # beside it: the file's game (extension), for a DD2 file (``read_file``)
 ROOT_HASH_KEY = "ree_gpuc_root_hash"     # on a Part whose root joint the armature lacks: the file's hash
 
 
@@ -1883,7 +1904,19 @@ def keeps_structure(coll) -> bool:
 
 
 def stored_file(coll) -> bytes:
-    return base64.b64decode(props.header(coll)[RAW_KEY])
+    head = props.header(coll)
+    raw = base64.b64decode(head[RAW_KEY])
+    if head.get(RAW_GAME_KEY) == gp.DD2_EXT:
+        gpuc.tag(raw, gpuc.DD2)
+    return raw
+
+
+def read_file(path: str) -> bytes:
+    """A .gpuc file's bytes, a DD2 file's game remembered (``gpuc.tag``): its bytes look like RE9's."""
+    raw = open(path, "rb").read()
+    if path.endswith(gp.DD2_EXT):
+        gpuc.tag(raw, gpuc.DD2)
+    return raw
 
 
 def mesh_armature(mesh_coll):
@@ -2146,7 +2179,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     """Import the file as a new cloth (its Parts as in the file, the file stored on the header for export);
     return (collection, notes). Without a mesh collection the header is rotated as the RE Mesh Editor rotates its
     armature, so the shape lands where the mesh import would put it."""
-    raw = open(path, "rb").read()
+    raw = read_file(path)
     is_re4 = re4.matches(raw)
     if is_re4:
         mesh_coll = None
@@ -2169,6 +2202,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     if arm is None:
         head.matrix_world = Matrix(np.linalg.inv(ROTATE_BACK).tolist())   # game space under it, as on an armature
     head[RAW_KEY] = base64.b64encode(raw).decode("ascii")
+    head[RAW_GAME_KEY] = r["ext"]
     head[SOURCE_KEY] = path
     set_asset_path(coll, path)
     head[JOINTS_KEY] = joints
@@ -2790,7 +2824,7 @@ def import_attach(path: str, mesh_coll, force: bool = False) -> tuple:
     (``structure.attach_to_bones``); return (collection, notes). A Part that is no grid of bones, or whose grid
     changes it (kept with ``force``), stays as imported; when none attaches, the first note starts ``NOT_ATTACHED``.
     A file that drives mesh vertices is made a cloth generated from the bones (``_rebuild_generated``)."""
-    raw = open(path, "rb").read()
+    raw = read_file(path)
     if path.endswith(re4.EXT):
         coll, notes = import_keep(path, mesh_coll)
         return coll, ["RE4 Parts are not attached to bones"] + notes
@@ -2832,7 +2866,7 @@ def _rebuild_generated(path: str, mesh_coll, force: bool = False) -> tuple:
     ``fingerprint``; otherwise the file is imported as it is (``import_keep``) and the first note starts
     ``NOT_ATTACHED``. ``force`` keeps a mismatching rebuild, but a part that is no grid of bones still falls back.
     Used for files that drive mesh vertices: their imported Parts cannot be attached to bones."""
-    raw = open(path, "rb").read()
+    raw = read_file(path)
     arm = mesh_armature(mesh_coll)
     f = file_parts(raw)
     if not _contiguous(f["part_of"]):
@@ -3007,7 +3041,7 @@ def update_existing(path: str, coll, mesh_coll=None) -> list:
     Link tails go per link on a locked Part and per shape on a generated one."""
     if path.endswith(re4.EXT) or props.is_re4(coll):
         raise ImportProblem("RE4 imports as a new cloth only; import the file as a new collection")
-    raw = open(path, "rb").read()
+    raw = read_file(path)
     game, mine_game = gp.ext_of(gpuc.Gpuc(raw).layout), props.header(coll).ree_gpuc_header.game
     if game != mine_game:
         raise ImportProblem(f"a {game_name(game)} file onto a {game_name(mine_game)} cloth")
@@ -3087,6 +3121,7 @@ def update_existing(path: str, coll, mesh_coll=None) -> list:
     _update_welds(coll, f, pairs, notes)
     if keeps_structure(coll):
         head[RAW_KEY] = base64.b64encode(raw).decode("ascii")
+        head[RAW_GAME_KEY] = game
     head[SOURCE_KEY] = path
     set_asset_path(coll, path)
     return list(dict.fromkeys(notes))

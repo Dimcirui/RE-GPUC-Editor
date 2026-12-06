@@ -98,7 +98,7 @@ TABLE = [
     ("NotReadableGpuc", "The .gpuc cannot be taken",
      [r"Kernel Flags lack", r"particles are not all together", r"can be imported"],
      "The file is no cloth the editor reads: another format, or a layout it does not know.",
-     "Check that it is a .gpuc of a supported game (Wilds, RE9, Onimusha, RE4)."),
+     "Check that it is a .gpuc of a supported game (Wilds, RE9, Onimusha, DD2, RE4)."),
     ("NotACloth", "The mesh is no cloth",
      [r"more than 4 corners", r"has no UV map", r"particles are on no face", r"two faces share all",
       r"has no skin weights", r"no weight to a bone", r"has no faces", r"edges have more than"],

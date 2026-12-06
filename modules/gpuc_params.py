@@ -1,7 +1,8 @@
 """Read a .gpuc's parameters and pack them into its blocks, without Blender, for MH Wilds (.gpuc.241111760), RE9
-(.gpuc.250925365) and Onimusha (.gpuc.260209505). Names are the editor's properties (props.py); offsets are
-Wilds'. RE9 and Onimusha differ in the header only (their 0xC0 headers: ``header_fields``); every block and record
-below is the same in all three (particle 108, part 64, config 192 bytes).
+(.gpuc.250925365), Onimusha (.gpuc.260209505) and Dragon's Dogma 2 (.gpuc.260421224). Names are the editor's
+properties (props.py); offsets are Wilds'. The others differ in the header only (their 0xC0 headers, DD2's RE9's:
+``header_fields``); every block and record below is the same in all of them (particle 108, part 64, config 192
+bytes).
 
   header       the editable values (props.HEADER_FIELDS; the counts and bounds are derived)
   config       section 8, 192 bytes each; its two curves (via.AnimationCurve, 0x28 bytes at +0x50 / +0x78) point
@@ -23,16 +24,18 @@ from . import gpuc, gpuc_build, re4
 EXT = ".241111760"                       # MH Wilds
 RE9_EXT = ".250925365"                   # Resident Evil Requiem
 ONI_EXT = ".260209505"                   # Onimusha: Way of the Sword
+DD2_EXT = ".260421224"                   # Dragon's Dogma 2
 RE4_EXT = re4.EXT
-EXTS = (EXT, RE9_EXT, ONI_EXT, RE4_EXT)
+EXTS = (EXT, RE9_EXT, ONI_EXT, DD2_EXT, RE4_EXT)
 CONFIG_SIZE, PART_SIZE, KEY_SIZE, PARTICLE = 192, 64, 16, 108
 CURVES = {"translation_curve": 0x50, "rotation_curve": 0x78}
 HEADER = {"calculate_mode": (0x68, "I"), "max_velocity": (0x78, "f"), "kernel_flags": (0x8C, "i"),
           "unk04": (0x04, "i"), "unk40": (0x40, "i"), "unk54": (0x54, "i"), "unk5c": (0x5C, "i"),
           "unk60": (0x60, "i"), "friction": (0x6C, "f"), "unk70": (0x70, "i"), "unk74": (0x74, "i"),
           "unk7c": (0x7C, "i"), "unk80": (0x80, "i")}
-# RE9 and Onimusha only: (offset, kind). 0x0C a second hash beside the first (0x08, Wilds' 0x04), 0x10 to 0x18 0,
-# 0x4C a value that differs per file
+# RE9, Onimusha and DD2 only: (offset, kind). 0x08 and 0x0C the XXH64 (seed 0xFFFFFFFF) of the UTF-16LE path of the
+# .mesh the cloth is for, as in its prefab ("Character/.../ch0200_40_02.mesh"); 0x10 to 0x18 0; 0x4C that .mesh's
+# size in bytes
 RE9_ONLY = {"unk0c": (0x0C, "i"), "unk10": (0x10, "i"), "unk14": (0x14, "i"), "unk18": (0x18, "i"),
             "unk4c": (0x4C, "i")}
 # the header's other values at their Wilds offsets: the counts (gpuc.WILDS_COUNTS) and these (StaticClothInfo's
@@ -94,8 +97,8 @@ def ext_of(layout) -> str:
     """The game's extension of a parsed file's layout; ValueError for a layout the editor does not take."""
     ext = f".{layout.ext}"
     if ext not in EXTS:
-        raise ValueError(f"unsupported {layout.name} .gpuc (.{layout.ext}): only MH Wilds, RE9, Onimusha and RE4 "
-                         f"files are supported")
+        raise ValueError(f"unsupported {layout.name} .gpuc (.{layout.ext}): only MH Wilds, RE9, Onimusha, DD2 and "
+                         f"RE4 files are supported")
     return ext
 
 

@@ -1,7 +1,8 @@
-"""Structural reader/writer for RE Engine .gpuc in three layouts:
+"""Structural reader/writer for RE Engine .gpuc in four layouts:
   MH Wilds          .gpuc.241111760   header 0xB0
   RE9 (Requiem)     .gpuc.250925365   header 0xC0
   Onimusha WotS     .gpuc.260209505   header 0xC0, table slots 18..28 = sections 19..29
+  Dragon's Dogma 2  .gpuc.260421224   RE9's layout; only the extension tells the two apart (see tag)
 
 File layout:
   0x000  header (magic GCLO; counts, bounds), size per layout
@@ -13,7 +14,7 @@ written against Wilds indices (11 bone table, 23 weighted bones, 25 bindings, 26
 reads RE9 and Onimusha files unchanged. Onimusha's table slot i holds section i for i < 18 and
 section i + 1 for 18 <= i <= 28; slot 29 is always 0, and section 18 has no slot.
 
-Record sizes are the same in all three: particle 108, triangle 20, link 16, edge 8, config 192,
+Record sizes are the same in all of them: particle 108, triangle 20, link 16, edge 8, config 192,
 key frame 16, frame (sec 26) 48 per particle, sec 28 24 per particle, sec 29 4 per link.
 
 Cross references besides the table:
@@ -39,6 +40,7 @@ CLI:
   python -I gpuc.py check <files...>            round-trip every file, report mismatches
   python -I gpuc.py info <file>                 print layout, header counts and section table
 """
+import hashlib
 import struct
 import sys
 
@@ -95,12 +97,25 @@ except ImportError:  # direct CLI: python -I modules/gpuc.py
     sys.path.insert(0, os.path.dirname(__file__))
     import re4
 
+DD2 = Layout("dd2", 260421224, 0xC0, list(range(30)), 0x04, RE9.counts)
 RE4 = Layout("re4", 221108868, 0x90, list(range(18)), 0x30, re4.COUNTS)
-LAYOUTS = {l.ext: l for l in (WILDS, RE9, ONIMUSHA, RE4)}
+LAYOUTS = {l.ext: l for l in (WILDS, RE9, ONIMUSHA, DD2, RE4)}
+
+_TAGS = {}  # digest of a file's bytes -> its layout, for files the bytes do not tell (DD2 from RE9)
+
+
+def _digest(raw):
+    return hashlib.blake2b(bytes(raw), digest_size=16).digest()
+
+
+def tag(raw, layout):
+    """Remember the layout of a file whose bytes look like RE9's (a DD2 file), so detect() gives it later."""
+    if layout is DD2:
+        _TAGS[_digest(raw)] = layout
 
 
 def detect(raw):
-    """Layout from the bytes alone (load() prefers the file extension)."""
+    """Layout from the bytes alone, and the tag() of a DD2 file (load() prefers the file extension)."""
     if re4.matches(raw):
         return RE4
     first = min(o for o in (struct.unpack_from("<Q", raw, 0xB0 + 8 * i)[0] for i in range(TABLE_COUNT)) if o)
@@ -110,7 +125,7 @@ def detect(raw):
     # Onimusha: slot 29 unused, and slot 21 (section 22, never empty) has its own start
     if slot[29] == 0 and slot[21] and slot[21] != slot[22]:
         return ONIMUSHA
-    return RE9
+    return _TAGS.get(_digest(raw), RE9) if _TAGS else RE9
 
 
 # the order the game's files lay their sections out in (9 and 17 never hold data)
@@ -140,6 +155,7 @@ class Gpuc:
         if len(raw) < 0x1B0:
             raise ValueError("empty gpuc (%d bytes)" % len(raw))
         L = self.layout = layout or detect(raw)
+        tag(raw, L)
         if L is RE4:
             f = re4.File(raw)
             self.raw, self.header = f.raw, f.header
@@ -272,6 +288,7 @@ class Gpuc:
                         raise ValueError(f"config {b} curve pointer +0x{p:X} = 0x{old:X} outside section 12")
                     struct.pack_into("<Q", out, new_off[CONFIG_SECTION] + pos,
                                      new_off[CURVE_KEY_SECTION] + old - keys.offset)
+        tag(out, L)
         return bytes(out)
 
 
@@ -280,8 +297,9 @@ SKIN_INDEX, SKIN_WEIGHT = 0x5C, 0x64   # particle record: skin bone indices, the
 
 
 def skin_slots(layout):
-    """Skin influences per particle: Wilds and Onimusha 6 (10-bit indices, three per u32), RE9 8 (one u8 each)."""
-    return 8 if layout is RE9 else 6
+    """Skin influences per particle: Wilds and Onimusha 6 (10-bit indices, three per u32), RE9 and DD2 8 (one u8
+    each)."""
+    return 8 if layout in (RE9, DD2) else 6
 
 
 def read_skin(raw, i, layout):
@@ -289,7 +307,7 @@ def read_skin(raw, i, layout):
     o = i * PARTICLE
     n = skin_slots(layout)
     w = list(raw[o + SKIN_WEIGHT:o + SKIN_WEIGHT + n])
-    if layout is RE9:
+    if layout in (RE9, DD2):
         return list(raw[o + SKIN_INDEX:o + SKIN_INDEX + 8]), w
     a, b = struct.unpack_from("<II", raw, o + SKIN_INDEX)
     return [(v >> s) & 1023 for v in (a, b) for s in (0, 10, 20)], w
@@ -297,7 +315,7 @@ def read_skin(raw, i, layout):
 
 def skin_limit(layout):
     """How many skin bones (section 11 entries) a particle's skin indices can reach."""
-    return 256 if layout is RE9 else 1024
+    return 256 if layout in (RE9, DD2) else 1024
 
 
 def write_skin(rec, off, idx, w, layout):
@@ -311,7 +329,7 @@ def write_skin(rec, off, idx, w, layout):
         raise ValueError(f"skin index out of range: {pairs}")
     pairs += [(0, 0)] * (8 - len(pairs))
     ks, ws = [k for k, _ in pairs], [x for _, x in pairs]
-    if layout is RE9:
+    if layout in (RE9, DD2):
         struct.pack_into("<8B", rec, off + SKIN_INDEX, *ks)
     else:
         struct.pack_into("<II", rec, off + SKIN_INDEX, ks[0] | ks[1] << 10 | ks[2] << 20, ks[3] | ks[4] << 10 | ks[5] << 20)

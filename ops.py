@@ -130,7 +130,7 @@ class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
         wrong = [os.path.basename(p) for p in paths
                  if not (".gpuc" in os.path.basename(p) and fileio.gp.ext_of_path(p))]
         if wrong:
-            return refused(self, f"Only MH Wilds, RE9, Onimusha and RE4 .gpuc files can be "
+            return refused(self, f"Only MH Wilds, RE9, Onimusha, DD2 and RE4 .gpuc files can be "
                                  f"imported ({wrong[0]})")
         if self.import_mode == "UPDATE" and len(paths) > 1:
             return refused(self, "Update Existing imports one file at a time")

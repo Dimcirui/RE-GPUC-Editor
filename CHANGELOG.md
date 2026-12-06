@@ -5,6 +5,7 @@
 **Scenes saved with 0.x are not read: import their .gpuc files again.**
 
 ### New
+- **Dragon's Dogma 2** — `.gpuc.260421224` files import, edit and export like Onimusha's, and new cloth exports for DD2, tied to its `.mesh`'s path and size.
 - **Drive Mesh Vertices** — a Header setting: the cloth moves the mesh's vertices near it directly instead of its bones. Experimental for Wilds and RE9.
 - **Reference Mesh** — pick the vertices the cloth drives on the exported `.mesh`, imported as it is ("Import Reference Mesh", GPUC: Driven Vertices panel); the picks carry over when it is imported again.
 - **RE4 cloth from bones** — a cloth created for RE4 now exports for RE4, driving joints or LOD0's vertices.

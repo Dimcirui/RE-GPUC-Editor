@@ -38,23 +38,28 @@ HEADER_FIELDS = (
     ("unk74", "Unkn Param 7", 0x74, "I", False, 0, "Effect unknown. Usually 0"),
     ("unk7c", "Unkn Param 8", 0x7C, "I", False, 1, "Effect unknown. Usually 1"),
     ("unk80", "Unkn Param 9", 0x80, "I", False, 512, "Effect unknown. Usually 256, 512 or 1024"),
-    # RE9 and Onimusha only: offsets in their 0xC0 headers (gpuc_params.RE9_ONLY)
-    ("unk0c", "Unkn Param 12", 0x0C, "I", False, 0, "RE9 and Onimusha only. Effect unknown. Differs from file to file"),
-    ("unk10", "Unkn Param 13", 0x10, "I", False, 0, "RE9 and Onimusha only. Effect unknown. Usually 0"),
-    ("unk14", "Unkn Param 14", 0x14, "I", False, 0, "RE9 and Onimusha only. Effect unknown. Usually 0"),
-    ("unk18", "Unkn Param 15", 0x18, "I", False, 0, "RE9 and Onimusha only. Effect unknown. Usually 0"),
+    # RE9, Onimusha and DD2 only: offsets in their 0xC0 headers (gpuc_params.RE9_ONLY)
+    ("unk0c", "Unkn Param 12", 0x0C, "I", False, 0,
+     "RE9, Onimusha and DD2 only. With Unkn Param 0, a hash of the path of the .mesh the cloth is for"),
+    ("unk10", "Unkn Param 13", 0x10, "I", False, 0, "RE9, Onimusha and DD2 only. Effect unknown. Usually 0"),
+    ("unk14", "Unkn Param 14", 0x14, "I", False, 0, "RE9, Onimusha and DD2 only. Effect unknown. Usually 0"),
+    ("unk18", "Unkn Param 15", 0x18, "I", False, 0, "RE9, Onimusha and DD2 only. Effect unknown. Usually 0"),
     ("unk4c", "Unkn Param 16", 0x4C, "I", False, 0,
-     "RE9 and Onimusha only. Effect unknown. Differs from file to file"),
+     "RE9, Onimusha and DD2 only. The size in bytes of the .mesh the cloth is for"),
 )
 # The games the editor writes: (file extension, name, description, number). A saved .blend stores the number:
 # existing numbers must not change, and a new game takes an unused one.
 GAMES = [(".241111760", "MH Wilds", "Monster Hunter Wilds, .gpuc.241111760", 0),
          (".250925365", "RE9", "Resident Evil Requiem, .gpuc.250925365", 1),
          (".260209505", "Onimusha", "Onimusha: Way of the Sword, .gpuc.260209505", 3),
+         (".260421224", "DD2", "Dragon's Dogma 2, .gpuc.260421224", 4),
          (".221108868", "RE4", "Resident Evil 4, .gpuc.221108868", 2)]
-# A new RE9 / Onimusha header's values where that game's most common ones differ from HEADER_FIELDS' defaults
+# A new RE9 / Onimusha / DD2 header's values where that game's most common ones differ from HEADER_FIELDS' defaults
+# (DD2's: those of the files DD2 GPU Cloth Studio writes, its cloth driving mesh vertices)
 GAME_DEFAULTS = {".250925365": {"calculate_mode": "UNSET", "max_velocity": 0.1, "kernel_flags": 4, "unk7c": 0},
-                 ".260209505": {"max_velocity": 0.1, "kernel_flags": 20}}
+                 ".260209505": {"max_velocity": 0.1, "kernel_flags": 20},
+                 ".260421224": {"max_velocity": 0.1, "kernel_flags": 8, "unk7c": 0, "unk80": 256,
+                                "drive_mode": "VERTICES"}}
 # via.dynamics.ClothCalculateMode (the file keeps the number)
 CALCULATE_MODES = [
     ("UNSET", "0", "Value 0. Steps per frame unknown", 0),
@@ -81,7 +86,7 @@ def _poll_reference(self, coll):
     return coll.get("ree_gpuc_reference") is not None
 
 
-VERTEX_DRIVE_GAMES = {".241111760", ".250925365", ".260209505", ".221108868"}
+VERTEX_DRIVE_GAMES = {".241111760", ".250925365", ".260209505", ".260421224", ".221108868"}
 EXPERIMENTAL_DRIVE = {".241111760", ".250925365"}       # Wilds and RE9: their vertex drive is experimental
 
 CLSP_COLLECTION_TYPE = "RE_CLSP_COLLECTION"        # the RE Chain Editor's imported .clsp

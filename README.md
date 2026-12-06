@@ -24,6 +24,7 @@ This addon allows for creating, editing, importing and exporting RE Engine GPU c
 | **Resident Evil Requiem (RE9)** | Full |
 | **Onimusha: Way of the Sword** | Full |
 | **Resident Evil 4** | New cloth from bones; imported files: values edit only |
+| **Dragon's Dogma 2** (`.gpuc.260421224`) | As Onimusha; not yet tried in game |
 
 ## Requirements
 * [Blender 4.2 or higher](https://www.blender.org/download/) (5.1 recommended)

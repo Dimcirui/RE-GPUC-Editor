@@ -263,6 +263,65 @@ def name_hash(name):
     return h
 
 
+_P1, _P2, _P3, _P4, _P5 = (0x9E3779B185EBCA87, 0xC2B2AE3D27D4EB4F, 0x165667B19E3779F9, 0x85EBCA77C2B2AE63,
+                           0x27D4EB2F165667C5)
+_M64 = (1 << 64) - 1
+
+
+def _rotl64(x, r):
+    return ((x << r) | (x >> (64 - r))) & _M64
+
+
+def _xxh_round(acc, lane):
+    return _rotl64((acc + lane * _P2) & _M64, 31) * _P1 & _M64
+
+
+def xxh64(data, seed=0xFFFFFFFF):
+    """XXH64 of ``data``."""
+    n, p = len(data), 0
+    lanes = lambda at, k: struct.unpack_from(f"<{k}Q", data, at)  # noqa: E731
+    if n >= 32:
+        v = [(seed + _P1 + _P2) & _M64, (seed + _P2) & _M64, seed & _M64, (seed - _P1) & _M64]
+        while p + 32 <= n:
+            v = [_xxh_round(a, x) for a, x in zip(v, lanes(p, 4))]
+            p += 32
+        h = (_rotl64(v[0], 1) + _rotl64(v[1], 7) + _rotl64(v[2], 12) + _rotl64(v[3], 18)) & _M64
+        for a in v:
+            h = ((h ^ _xxh_round(0, a)) * _P1 + _P4) & _M64
+    else:
+        h = (seed + _P5) & _M64
+    h = (h + n) & _M64
+    while p + 8 <= n:
+        h = (_rotl64(h ^ _xxh_round(0, lanes(p, 1)[0]), 27) * _P1 + _P4) & _M64
+        p += 8
+    if p + 4 <= n:
+        h = (_rotl64(h ^ (struct.unpack_from("<I", data, p)[0] * _P1 & _M64), 23) * _P2 + _P3) & _M64
+        p += 4
+    for b in data[p:]:
+        h = _rotl64(h ^ (b * _P5 & _M64), 11) * _P1 & _M64
+    h = (h ^ (h >> 33)) * _P2 & _M64
+    h = (h ^ (h >> 29)) * _P3 & _M64
+    return h ^ (h >> 32)
+
+
+def mesh_path_hash(resource_path):
+    """The hash a RE9, Onimusha or DD2 header keeps at 0x08 (u64) of the .mesh it is for: XXH64 of the path's
+    UTF-16LE, seed 0xFFFFFFFF. The path is the prefab's, case kept ("Character/.../ch0200_40_02.mesh")."""
+    return xxh64(resource_path.encode("utf-16-le"))
+
+
+def mesh_resource_path(file_path):
+    """A .mesh file's resource path from where it lies ("" outside a natives/<platform> folder): the part after
+    natives/<platform>/, its version number dropped. The case is the folder's, which may not be the prefab's."""
+    parts = file_path.replace("\\", "/").split("/")
+    low = [x.lower() for x in parts]
+    if "natives" not in low or low.index("natives") + 2 >= len(parts):
+        return ""
+    rel = "/".join(parts[low.index("natives") + 2:])
+    stem, _, number = rel.rpartition(".")
+    return stem if number.isdigit() and stem.lower().endswith(".mesh") else ""
+
+
 def capsule_bytes(capsules):
     """Section 16 records: (joint, pair joint, offset0 in joint space, r0, offset1 in pair space, r1)."""
     return b"".join(struct.pack("<II8x3ff3ff", name_hash(j), name_hash(p), *o0, r0, *o1, r1)
