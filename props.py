@@ -674,6 +674,14 @@ def _regrid(self, context):
     _redraw(self, context)
 
 
+def _diagonal_bend(self, context):
+    """Diagonal Bend set: a Part that follows its bones is made again, one edited as a mesh takes every diagonal's
+    bend link or none."""
+    from . import structure
+    structure.set_diagonal_bend(self.id_data)
+    _regrid(self, context)
+
+
 def _through(what: str) -> list:
     # numbered so a file saved with the old on / off switch reads as Other Meshes / Nothing
     return [("BEHIND", "Nothing", f"{what} hidden behind every mesh", 0),
@@ -728,10 +736,11 @@ class REE_GPUC_Part(bpy.types.PropertyGroup):
                                              "the lower left to the upper right corner): some files are made so. "
                                              "Attach to Bones finds it; the triangles give the particles' frames "
                                              "and the collision edges")
-    diagonal_bend: BoolProperty(name="Diagonal Bend", default=True, update=_regrid,
+    diagonal_bend: BoolProperty(name="Diagonal Bend", default=True, update=_diagonal_bend,
                                 description="Give each quad diagonal a bend link (type 2) besides its shear link. "
                                             "Off: the diagonals carry shear links alone, as some files are made. "
-                                            "Attach to Bones finds it")
+                                            "Set, it gives every diagonal's bend link or none; Remove Links and Add "
+                                            "Link in Edit Mode change single ones. Attach to Bones finds it")
     uv_tile: IntProperty(name="UV tile", description="The part's place on the grid UV (u from this to this + 1)")
     # the part block (section 6); its config index and name hash follow from the hierarchy and the name
     part_name: StringProperty(update=_shared("part_name"), name="Name", default="_p000", description="The part block's name (usually _p000, _p001, ...)")

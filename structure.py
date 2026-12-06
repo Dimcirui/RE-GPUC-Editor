@@ -5,8 +5,10 @@ Maintenance constraints:
 - ``canon.PARTICLE_ID`` names the particle each vertex was; a vertex whose ID is out of range, or repeated and
   not the copy nearest the particle's last position, is a new particle. Kept particles keep their file index
   (``src``, which the export's driven joints follow), exact values, skin and link tails; welds follow them too.
-- Links come from the faces (``topology.links_of``); the links the faces did not give before stay while both
-  their particles do, and the ones they gave that the Part did not hold stay away. An edge may have more than two
+- Links come from the faces (``topology.links_of``, the diagonals' bend links as Diagonal Bend gives them); the
+  links the faces did not give before stay while both their particles do, and the ones they gave that the Part
+  did not hold stay away, a diagonal's bend link too. Diagonal Bend set again gives every diagonal's bend link or
+  none (``set_diagonal_bend``). An edge may have more than two
   faces. A new link takes the commonest tail of its shape on the Part,
   a new triangle the export's tangent flags for its UVs (``gpuc_build.tangent_flags``).
 - Every change ends in ``canon.build_mesh``, which numbers the particles again."""
@@ -189,14 +191,14 @@ def _links(obj, faces, co, keep, old) -> tuple:
     if old.get("faces") is not None:
         now = {k: v for v, k in enumerate(keep) if k >= 0}
         gone = set()
-        for a, b, t in topology.missing_links(old["faces"], old["links"]):
+        for a, b, t in topology.missing_links(old["faces"], old["links"], bend):
             if a in now and b in now:
                 gone.add((min(now[a], now[b]), max(now[a], now[b]), t))
         if gone:
             kept = [k for k, (a, b, t, _) in enumerate(out) if (min(a, b), max(a, b), t) not in gone]
             out, tails, owns = [out[k] for k in kept], [tails[k] for k in kept], [owns[k] for k in kept]
         made = {(int(a), int(b), int(t)) for a, b, t, _ in out}
-        for a, b, t in sorted(topology.extra_links(old["faces"], old["links"])):
+        for a, b, t in sorted(topology.extra_links(old["faces"], old["links"], bend)):
             if a in now and b in now:
                 na, nb = sorted((now[a], now[b]))
                 if (na, nb, t) not in made:
@@ -206,6 +208,33 @@ def _links(obj, faces, co, keep, old) -> tuple:
                     owns.append(own)
     return (np.asarray(out, np.int64).reshape(-1, 4), np.asarray(tails, np.float32).reshape(-1, 4),
             np.asarray(owns, bool))
+
+
+def set_diagonal_bend(obj) -> None:
+    """A Part with faces that does not follow its bones, after Diagonal Bend is set: every quad diagonal gets its
+    bend link, at the Bend shape's tail, or loses it; its other links stay. The export then writes its file again."""
+    if not canon.locked(obj):
+        return
+    d = canon.load(obj)
+    if d.get("faces") is None:
+        return
+    bends = topology.diagonal_bends(d["faces"])
+    held = [(min(int(a), int(b)), max(int(a), int(b)), int(t)) for a, b, t, _ in d["links"]]
+    if obj.ree_gpuc_part.diagonal_bend:
+        add = sorted(bends - set(held))
+        keep = np.arange(len(held))
+    else:
+        add = []
+        keep = np.flatnonzero([k not in bends for k in held])
+    if not add and len(keep) == len(held):
+        return
+    tail = getattr(obj.ree_gpuc_part, gp.SHAPES[3]).tail()
+    canon.store(obj, {**d, "links": np.vstack([d["links"][keep], np.asarray([(a, b, t, 3) for a, b, t in add],
+                                                                            np.int64).reshape(-1, 4)]),
+                      "tails": np.vstack([d["tails"][keep], np.tile(np.float32(tail), (len(add), 1))]),
+                      "own": np.concatenate([d["own"][keep], np.zeros(len(add), bool)]), "edited": True})
+    from . import sim
+    sim.invalidate(obj)
 
 
 def _values(obj, keep, old) -> dict:

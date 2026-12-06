@@ -1112,8 +1112,9 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
         for (a, b, t, _), tail in zip(canon.links(d), canon.link_tails(obj, d)):
             shapes[(base + int(a), base + int(b), int(t))] = gp.tail_bytes(*map(float, tail))   # float32 rounds
         if d.get("faces") is not None:                # links its faces do not give, as the Part holds them
-            drop.update((base + a, base + b, t) for a, b, t in topology.missing_links(d["faces"], d["links"]))
-            more = topology.extra_links(d["faces"], d["links"])
+            drop.update((base + a, base + b, t)
+                        for a, b, t in topology.missing_links(d["faces"], d["links"], geo["bend"]))
+            more = topology.extra_links(d["faces"], d["links"], geo["bend"])
             for a, b, t, _ in canon.links(d):
                 if (min(int(a), int(b)), max(int(a), int(b)), int(t)) in more:
                     extra.append((base + int(a), base + int(b), int(t), shapes[(base + int(a), base + int(b), int(t))]))
@@ -2368,8 +2369,8 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
             quads = topology.quads(data["tris"], data["tri_uv"], data["links"][:, :3].tolist(), extra=True)
         if quads is not None:
             data["faces"], data["face_uv"], bend = quads
-            more = topology.extra_links(data["faces"], data["links"])
-            less = topology.missing_links(data["faces"], data["links"])
+            more = topology.extra_links(data["faces"], data["links"], bend)
+            less = topology.missing_links(data["faces"], data["links"], bend)
             if more:
                 notes.append(f"{block['part_name'] or f'part {i}'}: {len(more)} links its faces do not give are kept, "
                              f"each between its own two particles")
@@ -2389,12 +2390,12 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         group = None
         for k, piece in enumerate(pieces or [data]):
             piece["tile"] = len(props.parts(coll))
+            if quads is not None:
+                piece["diagonal_bend"] = bend
             keys = {canon.FILE_KEY: i, **({canon.RE4_INDEX_KEY: i} if is_re4 else {}),
                     **({canon.FILE_PIECE_KEY: k} if pieces else {})}
             obj = _new_locked_part(coll, arm, cfg_objs[min(block["config"], len(cfg_objs) - 1)], block, piece,
                                    keys)
-            if quads is not None:
-                obj.ree_gpuc_part.diagonal_bend = bend
             _set_part(obj, block, r["tails"][i], None, cfg_objs, notes)
             if block["use_root_joint"] and block["root_hash"] not in by_hash:
                 obj[ROOT_HASH_KEY] = gp.signed(block["root_hash"])
@@ -2522,6 +2523,8 @@ def _new_locked_part(coll, arm, config, block, data, keys=None) -> bpy.types.Obj
     p = obj.ree_gpuc_part
     p.armature, p.uv_tile = arm, data["tile"]
     p.config = config
+    if "diagonal_bend" in data:                  # before its links are stored: they hold the diagonals that differ
+        p.diagonal_bend = data["diagonal_bend"]
     for k, v in (keys or {}).items():
         obj[k] = v
     canon.fit_ranges(obj, data)

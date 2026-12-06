@@ -3,7 +3,8 @@
 Maintenance constraints:
 - A quad (a, b, c, d) is split at a-c into (a, b, c) and (a, c, d), as ``gpuc_build._triangles`` writes it, so
   ``quads`` puts the file's diagonal at a-c and keeps both triangles' winding.
-- A part's quad diagonals carry a bend link all or none: ``quads`` fails on a part that mixes them."""
+- Without ``extra``, a part's quad diagonals carry a bend link all or none: ``quads`` fails on a part that mixes
+  them. With it, ``extra_links`` and ``missing_links`` hold the diagonals that differ from the bend ``quads`` gives."""
 import collections
 
 import numpy as np
@@ -87,16 +88,21 @@ def quads(tris, tri_uv, links, extra: bool = False) -> tuple | None:
     return None
 
 
-def missing_links(faces, links) -> set:
-    """The links, (a, b, type), that the faces give and ``links`` do not hold; the diagonals' bend links, which the
-    Diagonal Bend setting gives or not, aside."""
+def missing_links(faces, links, diagonal_bend: bool) -> set:
+    """The links, (a, b, type), that the faces give (the diagonals' bend links with ``diagonal_bend``) and ``links``
+    do not hold."""
     have = {(min(int(a), int(b)), max(int(a), int(b)), int(t)) for a, b, t, *_ in links}
-    return {tuple(x) for x in links_of(faces, False).tolist()} - have
+    return {tuple(x) for x in links_of(faces, diagonal_bend).tolist()} - have
 
 
-def extra_links(faces, links) -> set:
-    """The links, (a, b, type), that the faces do not give, the diagonals' bend links counted as given."""
-    made = {tuple(x) for x in links_of(faces, True).tolist()}
+def diagonal_bends(faces) -> set:
+    """The quad diagonals' bend links, (a, b, 2)."""
+    return {tuple(x) for x in links_of(faces, True).tolist()} - {tuple(x) for x in links_of(faces, False).tolist()}
+
+
+def extra_links(faces, links, diagonal_bend: bool) -> set:
+    """The links, (a, b, type), that the faces do not give (the diagonals' bend links with ``diagonal_bend``)."""
+    made = {tuple(x) for x in links_of(faces, diagonal_bend).tolist()}
     return {(min(int(a), int(b)), max(int(a), int(b)), int(t)) for a, b, t, *_ in links} - made
 
 
