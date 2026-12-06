@@ -86,6 +86,7 @@ def _poll_reference(self, coll):
     return coll.get("ree_gpuc_reference") is not None
 
 
+MESH_HASH_GAMES = {".250925365", ".260209505", ".260421224"}   # headers holding their .mesh's path hash and size
 VERTEX_DRIVE_GAMES = {".241111760", ".250925365", ".260209505", ".260421224", ".221108868"}
 EXPERIMENTAL_DRIVE = {".241111760", ".250925365"}       # Wilds and RE9: their vertex drive is experimental
 
@@ -118,6 +119,12 @@ REE_GPUC_Header = type("REE_GPUC_Header", (bpy.types.PropertyGroup,), {
         "re4_unk60": IntProperty(name="Solver Iterations", default=1,
                                  description="RE4 only. Effect unknown; may set the solver iterations. Usually 1; "
                                              "main outfits use 8 to 16"),
+        "mesh_path": StringProperty(
+            name="Mesh Path",
+            description="RE9, Onimusha and DD2 only. The .mesh the cloth is for, as its prefab names it, case kept "
+                        "(Character/ch/ch02/0200/45/00/ch0200_45_00.mesh). The export writes its hash into the "
+                        "header (Unkn Param 0 and 12); the game takes the cloth for that mesh only. Blank: a new "
+                        "cloth takes the path of the exported .mesh, an imported one keeps its file's hash"),
         "drive_mode": EnumProperty(name="Drive", items=DRIVE_MODES, default="JOINTS", update=_redraw_any,
                                    description="What the cloth moves in game"),
         # export settings of a cloth that drives mesh vertices (written to no file: how the export picks and binds)

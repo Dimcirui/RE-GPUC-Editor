@@ -48,6 +48,8 @@ To update, uninstall the old version first. Earlier versions were installed as `
 6. (Optional) Preview under GPUC: Preview Simulation > Simulate.
 7. Export the mesh with the RE Mesh Editor, then export the cloth with "Export" under GPUC: General Tools. The export checks the cloth against the exported `.mesh`: the one in Mesh File, else beside the `.gpuc` the `.mesh` named as the `.gpuc`, then as the Mesh Collection, then the one other `.mesh` there with the cloth's skeleton; one named otherwise gives the `.gpuc` its name. The export says when the `.mesh` is another game's than the one exported for. Without one it is refused; Force Export exports anyway, the driven joints' indices then taken from the scene's weights. An imported cloth exported As Imported needs no `.mesh`.
 
+RE9, Onimusha and DD2 cloth is tied to its `.mesh` by the mesh's path, as the prefab names it, case included: the game takes the cloth for that mesh only. A new cloth takes the path of the exported `.mesh` under `natives/STM` (in that folder's case) and its size, and the export names the path it used. Header > Mesh Path sets the path yourself; an imported file's is filled in when it can be found from the file's own path. To move a cloth to a renamed mesh, set Mesh Path and export.
+
 After you move bones in Edit Mode, the affected Parts rebuild when you leave it. "Check" reports problems with every Part of the active cloth.
 
 <details>

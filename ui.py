@@ -383,6 +383,8 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
             sub.prop(h, "drive_mode")
             if h.drive_mode == "VERTICES" and h.game in props.EXPERIMENTAL_DRIVE:
                 sub.label(text="Experimental", icon="EXPERIMENTAL")
+        if h.game in props.MESH_HASH_GAMES:
+            col.prop(h, "mesh_path")
         if h.game == ".221108868" and not keep:
             col.prop(h, "re4_unk44")
             col.prop(h, "re4_unk60")

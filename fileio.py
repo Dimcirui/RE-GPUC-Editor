@@ -838,19 +838,44 @@ def _drive_vertices(g, head, coll, arm, mesh_coll, mesh_path, notes) -> None:
         notes.append(f"Drive Mesh Vertices is experimental for {game_name(ext)}")
 
 
-def _for_mesh(g, mesh_path, notes) -> None:
-    """Write into a DD2 header the hash of the .mesh's path and its size (Unkn Param 0 / 12 and 16), which tie the
-    cloth to that mesh; the path is the one under natives/STM, in that folder's case."""
+def _for_mesh(g, h, mesh_path, notes, keep_file=False) -> None:
+    """Tie a RE9, Onimusha or DD2 header to its .mesh: the hash of the mesh's path (Unkn Param 0 and 12) from the
+    header's Mesh Path, else from where ``mesh_path`` lies under natives/STM (that folder's case); and the size of
+    ``mesh_path`` (Unkn Param 16). ``keep_file``: an imported cloth for its own game, whose header keeps its file's
+    hash and size unless Mesh Path is set."""
     ext = gp.ext_of(g.layout)
-    rp = gpuc_build.mesh_resource_path(mesh_path) if mesh_path else ""
-    if not rp:
-        why = "no .mesh was found" if not mesh_path else f"{os.path.basename(mesh_path)} is not under natives/STM"
-        notes.append(f"{why}: the header keeps Unkn Param 0, 12 and 16, which DD2 takes as the mesh's path hash and "
-                     f"size, so the game may not use the cloth")
-        return
-    struct.pack_into("<Q", g.header, gp.header_fields(ext)["unk04"][0], gpuc_build.mesh_path_hash(rp))
-    struct.pack_into("<I", g.header, gp.header_fields(ext)["unk4c"][0], os.path.getsize(mesh_path))
-    notes.append(Info(f"Made for {rp}: the mesh path in the prefab must have the same case"))
+    rp = h.mesh_path.strip().replace("\\", "/")
+    if not rp and not keep_file:
+        rp = gpuc_build.mesh_resource_path(mesh_path) if mesh_path else ""
+        if not rp:
+            why = "no .mesh was found" if not mesh_path else f"{os.path.basename(mesh_path)} is not under natives/STM"
+            notes.append(f"{why}: set Mesh Path in the Header, or the game may not use the cloth (the header keeps "
+                         f"another mesh's hash)")
+            return
+        notes.append(Info(f"Made for {rp}: the mesh path in the prefab must have the same case, else set Mesh "
+                          f"Path in the Header"))
+    if rp:
+        struct.pack_into("<Q", g.header, gp.header_fields(ext)["unk04"][0], gpuc_build.mesh_path_hash(rp))
+    if mesh_path and not keep_file:
+        struct.pack_into("<I", g.header, gp.header_fields(ext)["unk4c"][0], os.path.getsize(mesh_path))
+
+
+def guess_mesh_path(path: str, raw: bytes) -> str:
+    """The Mesh Path whose hash a RE9, Onimusha or DD2 file's header holds, found among the .gpuc's own path under
+    natives/STM with its folders' first letters capitalized or not ("" when none matches)."""
+    stem = re.sub(r"\.gpuc\.\d+$", "", path.replace("\\", "/"))
+    rp = gpuc_build.mesh_resource_path(stem + ".mesh.0")
+    ext = gp.ext_of_path(path)
+    if not rp or ext not in props.MESH_HASH_GAMES:
+        return ""
+    want = struct.unpack_from("<Q", raw, gp.header_fields(ext)["unk04"][0])[0]
+    parts = rp.split("/")
+    n = min(len(parts) - 1, 8)                               # the file name's case stays the folder's
+    for k in range(1 << n):
+        cand = "/".join(x[:1].upper() + x[1:] if i < n and k >> i & 1 else x for i, x in enumerate(parts))
+        if gpuc_build.mesh_path_hash(cand) == want:
+            return cand
+    return ""
 
 
 def export_weighted(coll, arm, mesh_coll, mesh_file, gpuc_path, notes) -> list[str]:
@@ -1267,8 +1292,9 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
         struct.pack_into("<I", built.header, gp.offset_of(ext, name), v)
     if vertices:
         _drive_vertices(built, head, coll, arm, mesh_coll, find_mesh(coll, mesh_file, gpuc_path)[0], notes)
-    if ext == gp.DD2_EXT:
-        _for_mesh(built, find_mesh(coll, mesh_file, gpuc_path)[0], notes)
+    if ext in props.MESH_HASH_GAMES:
+        _for_mesh(built, head.ree_gpuc_header, find_mesh(coll, mesh_file, gpuc_path)[0], notes,
+                  keep_file=source is not None and gp.ext_of(g.layout) == ext)
     data = built.build()
     gpuc.Gpuc(data, layout)                                   # raises if the output does not parse back
     if source is not None:
@@ -1454,6 +1480,8 @@ def _build_keep(coll, head, cfg_objs, part_objs, from_mesh=False, mesh_coll=None
             raise ExportError(f"the file's link {a}-{b} (part {i}) is on none of its Parts: import it again")
         s2[k * 16 + 8:k * 16 + 16] = gp.tail_bytes(*mine_.popleft())
     _write_capsules(g, coll, arm, notes)
+    if game in props.MESH_HASH_GAMES:
+        _for_mesh(g, head.ree_gpuc_header, "", notes, keep_file=True)
     if from_mesh:
         palette = _mesh_palette(coll, head, arm, struct.unpack_from("<I", g.header, gp.offset_of(game, "joints"))[0],
                                 mesh_coll, mesh_file, gpuc_path, notes)
@@ -2208,6 +2236,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     head[JOINTS_KEY] = joints
     head.ree_gpuc_header.game = r["ext"]
     _set_header(head.ree_gpuc_header, r["header"], notes)
+    head.ree_gpuc_header.mesh_path = guess_mesh_path(path, raw)
     cfg_objs = _set_configs(coll, arm, r["configs"], notes)
     if not is_re4:                                    # joints the armature lacks: named from the reference skeleton
         found, more = reference.resolve(coll, arm, _joint_hashes(f, r))
