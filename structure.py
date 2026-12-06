@@ -155,10 +155,12 @@ def _skin(obj, keep, old, slots) -> tuple:
 
 def _game_space(co, arm) -> np.ndarray:
     """The points ``co``, in the armature's space, turned into game space (y up), where ``gpuc_build.direction``
-    tells vertical links from ring links."""
+    tells vertical links from ring links. Without an armature (a file imported without a mesh) they are in game
+    space already."""
+    if arm is None:
+        return np.asarray(co, float)
     from . import fileio
-    m = fileio.ROTATE_BACK @ (np.array(arm.matrix_world, float) if arm is not None else np.eye(4))
-    return np.asarray(co, float) @ m[:3, :3].T
+    return np.asarray(co, float) @ (fileio.ROTATE_BACK @ np.array(arm.matrix_world, float))[:3, :3].T
 
 
 def _links(obj, faces, co, keep, old) -> tuple:
