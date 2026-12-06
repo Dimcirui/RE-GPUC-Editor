@@ -8,6 +8,7 @@ Maintenance constraints:
 - Particles, and each batch's triangles, links and edges, are stored batch by batch; a batch holds whole Parts
   (welded Parts together), and every record of it names only its particles.
 - Skin indices and 452-layout joints are places in the mesh's ``boneRemapList``; the header keeps its length.
+- In the 328 layout the header's h60 is the most slots a driven vertex uses, as RE4's own files store it.
 - A 452 frame's row 2 is the unit edge to the particle's tangent neighbour (+0x50), row 1 the normal made
   perpendicular to it, row 0 their cross product; the stored tangent and the frame must agree.
 """
@@ -256,11 +257,12 @@ def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len,
                 else:
                     recs += struct.pack("<I4f", 0xFFFFFFFF, 0.0, 0.0, 0.0, 0.0)
         outputs, out_end = bytes(recs), [0] * B
+        used = int((tri >= 0).sum(1).max(initial=1)) if len(vidx) else 1
     colliders = {s: list((colliders or {}).get(s, ())) for s in (11, 12, 13)}
     m = {"flags": flags, "h34": int(header.get("h34", 0)), "h38": int(header.get("h38", 1)),
          "h44": int(header.get("h44", 0)) & 0xFFFFFFFF,
          "max_velocity": float(header["max_velocity"]), "h58_hi": int(header.get("h58_hi", 0x0100)),
-         "h60": int(header.get("h60", 1)) & 0xFFFFFFFF,
+         "h60": used if vertices is not None else int(header.get("h60", 1)) & 0xFFFFFFFF,
          "remap_len": int(remap_len), "batch_sizes": rows, "batch_f07": [0] * B, "batch_out_end": out_end,
          "tri_groups": tg, "link_groups": lg, "edge_groups": eg, "parts": parts, "configs": configs,
          "pvalues": [struct.pack("<5f", *row) for row in np.asarray(pvalues, float)], "part_of": part_of, "pos": pos.astype("<f4"),
