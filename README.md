@@ -26,6 +26,8 @@ This addon allows for creating, editing, importing and exporting RE Engine GPU c
 | **Resident Evil 4** | Full | Basic |
 | **Dragon's Dogma 2** | Full | Basic |
 
+The Wilds preview comes closest to the game. The other games' previews are adapted from it and may not look the same as in game.
+
 ## Requirements
 * [Blender 4.2 or higher](https://www.blender.org/download/) (5.1 recommended)
 * [RE Mesh Editor](https://github.com/NSACloud/RE-Mesh-Editor), to import the mesh and armature the cloth belongs to
