@@ -402,14 +402,14 @@ RE4_INDEX_KEY = "ree_gpuc_re4_index"     # on an RE4 file's Part: its part index
 
 def skin_shown(obj, d: dict) -> bool:
     """Whether the Part's skin is its mesh's bone groups, deforming by ``SKIN_MODIFIER``: an imported Part not
-    attached to bones (RE4's keep their file's skin unshown). A Part that is not ``editable`` takes painted
-    weights as its skin alone (``structure.adopt_skin``)."""
-    return d["locked"] and not d.get("attached") and RE4_INDEX_KEY not in obj.keys()
+    attached to bones. A Part that is not ``editable`` takes painted weights as its skin alone
+    (``structure.adopt_skin``)."""
+    return d["locked"] and not d.get("attached")
 
 
 def skin_part(obj) -> bool:
     """``skin_shown`` without loading the Part (the panel asks on every redraw)."""
-    return locked(obj) and RE4_INDEX_KEY not in obj.keys()
+    return locked(obj)
 
 
 def face_uvs(d: dict) -> np.ndarray:

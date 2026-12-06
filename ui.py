@@ -377,8 +377,7 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
         sub.enabled = "ree_gpuc_raw" not in context.object.keys()     # an imported cloth: the game is the file's
         sub.prop(h, "game")
         keep = "ree_gpuc_raw" in context.object.keys()
-        re4_kept = keep and h.game == ".221108868"        # an imported RE4 cloth keeps its file's outputs
-        if h.game in props.VERTEX_DRIVE_GAMES and not re4_kept:
+        if h.game in props.VERTEX_DRIVE_GAMES:
             sub = col.column()
             sub.prop(h, "drive_mode")
             if h.drive_mode == "VERTICES" and h.game in props.EXPERIMENTAL_DRIVE:
@@ -398,14 +397,14 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
             sub = col.column()
             sub.active = known
             sub.prop(h, name, text=label)
-        if h.drive_mode == "VERTICES" and h.game in props.VERTEX_DRIVE_GAMES and not re4_kept:
+        if h.drive_mode == "VERTICES" and h.game in props.VERTEX_DRIVE_GAMES:
             self.layout.separator()
             self.layout.label(text="Export Settings")
             col = _split(self.layout)
             col.prop(h, "drive_selection")
             if h.drive_selection == "DISTANCE":
                 col.prop(h, "drive_distance")
-            else:
+            elif h.drive_selection == "REFERENCE":
                 col.prop(h, "drive_reference")
                 col.operator("ree_gpuc.import_reference",
                              text="Import Reference Mesh Again" if h.drive_reference else "Import Reference Mesh",
@@ -733,7 +732,8 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
                          icon="MESH_DATA")
         elif canon.editable_part(obj):
             layout.label(text="As in its file: edit particles and faces in Edit Mode", icon="UNLOCKED")
-            layout.operator("ree_gpuc.attach_to_bones", icon="BONE_DATA")
+            if not props.is_re4_object(obj):
+                layout.operator("ree_gpuc.attach_to_bones", icon="BONE_DATA")
         if canon.has(obj) and not canon.attached(obj) and "Follow Bones" in str(obj.get("ree_gpuc_check", "")):
             layout.operator("ree_gpuc.follow_bones", icon="BONE_DATA")
         if canon.editable_part(obj):

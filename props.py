@@ -79,6 +79,7 @@ VERTEX_SELECTIONS = [
     ("DISTANCE", "By Distance", "The vertices of the exported .mesh within Drive Distance of the cloth"),
     ("REFERENCE", "Reference Mesh", "The vertices picked on the reference mesh (the exported .mesh imported as it "
                                     "is), in its GPUC_Drive vertex group"),
+    ("FILE", "As Imported", "The vertices the imported file drives (an RE4 file): keep its .mesh"),
 ]
 
 

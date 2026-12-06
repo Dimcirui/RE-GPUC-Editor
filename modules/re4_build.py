@@ -148,17 +148,22 @@ def _frames_re4(pos, normals, tangent):
 
 
 def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len, link_tail=None, welds=None,
-          colliders=None, vertices=None, notes=None):
+          colliders=None, vertices=None, notes=None, extra=None, drop=(), s14=None):
     """Return RE4 file bytes. ``spec.outputs`` are the driven joints (``palette``: a place in the mesh's remap)
     unless ``vertices`` (LOD0 positions, their indices, slots) asks for the 328 layout; ``skin_remap`` holds remap
-    places for ``spec.skin_w``; ``colliders`` maps sections 11 / 12 / 13 to (joint, second joint or "", payload)."""
+    places for ``spec.skin_w``; ``colliders`` maps sections 11 / 12 / 13 to (joint, second joint or "", payload).
+    ``extra`` and ``drop`` are links the faces do not give and give but are left out, as ``gpuc_build.build``
+    takes them; ``s14`` each particle's section 14 row (None: the usual values); ``header`` may hold the file's
+    h34, h38 and h58_hi."""
     notes = notes if notes is not None else []
     pos = np.asarray(spec.positions, np.float32).astype(np.float64)
     P = len(pos)
     part_of = np.asarray(part_of, np.int64)
     tris = [(i, j, k) for i, j, k, _ in gpuc_build._triangles(spec)]
     weld_tail = {(a, b, typ): tail for a, b, typ, tail in welds or ()}
-    links = [(tuple(ab), typ, rel) for ab, typ, rel in gpuc_build._links(spec)] \
+    extra_tail = {(a, b, typ): tail for a, b, typ, tail in extra or ()}
+    links = [(tuple(ab), typ, rel) for ab, typ, rel in gpuc_build._links(spec) if (ab[0], ab[1], typ) not in drop] \
+        + [((a, b), typ, "extra") for a, b, typ in sorted(extra_tail)] \
         + [((a, b), typ, "weld") for a, b, typ in sorted(weld_tail)]
     edges = sorted({tuple(sorted(e)) for a, b, c in tris for e in ((a, b), (b, c), (a, c))})
     # batches of whole Parts
@@ -202,6 +207,9 @@ def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len,
     for (a, b), typ, rel in L_out:
         if rel == "weld":
             tail, rest = weld_tail[(a, b, typ)], 0.0
+        elif rel == "extra":
+            tail = extra_tail[(a, b, typ)]
+            rest = float(np.sqrt(np.sum((p32[a] - p32[b]) ** 2, dtype=np.float32), dtype=np.float32))
         else:
             tail = (link_tail(typ, a, b) if link_tail else None) or tails[(typ, rel)]
             rest = float(np.sqrt(np.sum((p32[a] - p32[b]) ** 2, dtype=np.float32), dtype=np.float32))
@@ -249,15 +257,18 @@ def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len,
                     recs += struct.pack("<I4f", 0xFFFFFFFF, 0.0, 0.0, 0.0, 0.0)
         outputs, out_end = bytes(recs), [0] * B
     colliders = {s: list((colliders or {}).get(s, ())) for s in (11, 12, 13)}
-    m = {"flags": flags, "h34": 0, "h38": 1, "h44": int(header.get("h44", 0)) & 0xFFFFFFFF,
-         "max_velocity": float(header["max_velocity"]), "h58_hi": 0x0100, "h60": int(header.get("h60", 1)) & 0xFFFFFFFF,
+    m = {"flags": flags, "h34": int(header.get("h34", 0)), "h38": int(header.get("h38", 1)),
+         "h44": int(header.get("h44", 0)) & 0xFFFFFFFF,
+         "max_velocity": float(header["max_velocity"]), "h58_hi": int(header.get("h58_hi", 0x0100)),
+         "h60": int(header.get("h60", 1)) & 0xFFFFFFFF,
          "remap_len": int(remap_len), "batch_sizes": rows, "batch_f07": [0] * B, "batch_out_end": out_end,
          "tri_groups": tg, "link_groups": lg, "edge_groups": eg, "parts": parts, "configs": configs,
          "pvalues": [struct.pack("<5f", *row) for row in np.asarray(pvalues, float)], "part_of": part_of, "pos": pos.astype("<f4"),
          "normal_packed": packed, "tangent": tangent,
          "skin_idx": [bytes(int(x) for x in row) for row in np.asarray(skin_remap)],
          "skin_w": [bytes(int(x) for x in row) for row in np.asarray(spec.skin_w)],
-         "s14": S14 * P, "tris": T_out, "links": link_ab, "link_rest": link_rest, "link_tail": link_tail_b,
+         "s14": b"".join(s14) if s14 is not None else S14 * P,
+         "tris": T_out, "links": link_ab, "link_rest": link_rest, "link_tail": link_tail_b,
          "link_type": link_type, "edges": E_out, "outputs": outputs, "colliders": colliders,
          "s16": b"", "s17": b""}
     return write(m)

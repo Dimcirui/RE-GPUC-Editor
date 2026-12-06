@@ -135,7 +135,22 @@ class File:
             raise ValueError("invalid RE4 topology indices or link types")
         q = column(76, "<u4")
         normal = np.column_stack([(q >> s & 1023) / 1023 * 2 - 1 for s in (0, 10, 20)])
-        # shape-only import: skin and output bindings stay in the source bytes, not read as bone indices
+        # skin indices are places in the mesh's boneRemapList, as are the driven joints
+        skin_w = p[:, 0x5C:0x64].astype(np.int64)
+        skin = np.where(skin_w > 0, p[:, 0x54:0x5C].astype(np.int64), -1)
+        joints, vertex = [], None
+        O = self.c["outputs"]
+        if self.flags & 4:
+            rec = np.frombuffer(self.raw, np.uint8, O * 452, self.offsets[10]).reshape(O, 452)
+            for r in rec:
+                slots = [struct.unpack_from("<If", r, 4 + 56 * k) for k in range(8)]
+                joints.append({"palette": int(struct.unpack_from("<I", r, 0)[0]),
+                               "drivers": [(int(cp), float(w)) for cp, w in slots if cp != 0xFFFFFFFF]})
+        elif O:
+            rec = np.frombuffer(self.raw, np.uint8, O * 328, self.offsets[10]).reshape(O, 328)
+            index = rec[:, 0:4].copy().view("<u4")[:, 0].astype(np.int64)
+            used = rec[:, 8:].copy().view("<u4").reshape(O, 16, 5)[:, :, 0] != 0xFFFFFFFF
+            vertex = (index, int(used.sum(1).max(initial=1)))   # driven LOD0 vertices, slots used
         values = {k: column(o) for k, o in PARTICLE_VALUES.items()}
         values.update({k: np.zeros(n, np.float32) for k in ("space_limit_lower", "space_limit_upper", "backstop_offset")})
         # the file has no UVs: each Part gets its own selection grid
@@ -147,15 +162,41 @@ class File:
             uv[sel, 0] = (seq % width) / (width - 1)
             uv[sel, 1] = (seq // width) / max(1, int(math.ceil(len(sel) / width)) - 1)
         return {"game": EXT, "count": n, "pos": pos.astype(float), "part_of": part,
-                "normal": normal, "skin": np.full((n, 1), -1, np.int64),
-                "skin_w": np.zeros((n, 1), float), "tris": tri,
-                "tri_uv": uv[tri],
-                "links": links, "joints": [], "caps": [], "frames": None,
-                "flags": self.flags, "values": values}
+                "normal": normal, "skin": skin, "skin_w": skin_w.astype(float), "tris": tri,
+                "tri_uv": uv[tri], "tri_flags": np.zeros(nt, np.int64),
+                "links": links, "joints": joints, "caps": [], "frames": None,
+                "flags": self.flags, "vertex": vertex, "values": values}
+
+    def records(self):
+        """What a file written again from its Parts keeps of this one: each Part's and Config's name, root and
+        64-byte record, the colliders (joint A, joint B or None, payload), the header's unnamed values and each
+        particle's section 14 row."""
+        def table(slot, key):
+            return [(self.name_at(self.offsets[slot] + 64 * i), self.raw[self.offsets[slot] + 64 * i:
+                                                                         self.offsets[slot] + 64 * (i + 1)])
+                    for i in range(self.c[key])]
+        def name_or_none(at):
+            return self.name_at(at) if struct.unpack_from("<Q", self.raw, at)[0] else None
+        parts = [{"name": name, "root": name_or_none(self.offsets[7] + 64 * i + 0x18), "record": rec}
+                 for i, (name, rec) in enumerate(table(7, "parts"))]
+        configs = [{"name": name, "record": rec} for name, rec in table(9, "configs")]
+        n_pl, n_sp = self.get(0x3C, "H"), self.get(0x3E, "H")
+        colliders = {}
+        for slot, count, size in ((11, n_pl, 48), (12, n_sp, 48), (13, self.get(0x40, "I"), 64)):
+            at = self.offsets[slot]
+            colliders[slot] = [(name_or_none(at + size * k), name_or_none(at + size * k + 8),
+                                self.raw[at + size * k + 0x20:at + size * (k + 1)]) for k in range(count)]
+        P = self.c["particles"]
+        s14 = self.raw[self.offsets[14]:self.offsets[14] + 24 * P] if self.offsets[14] else b""
+        header = {"h34": self.get(0x34, "I"), "h38": self.get(0x38, "I"), "h44": self.get(0x44, "I"),
+                  "h58_hi": self.get(0x5A, "H"), "h60": self.get(0x60, "I"), "remap_len": self.get(0x58, "H")}
+        return {"parts": parts, "configs": configs, "colliders": colliders, "header": header,
+                "s14": [s14[24 * i:24 * (i + 1)] for i in range(P)] if len(s14) == 24 * P else None}
 
 
-def patch(raw, header=None, configs=None, parts=None, particles=None, link_tails=None):
-    """Return raw with the given fixed-size values and link tails rewritten; ValueError for anything else."""
+def patch(raw, header=None, configs=None, parts=None, particles=None, link_tails=None, skins=None):
+    """Return raw with the given fixed-size values, link tails and particle skins (8 remap places, 8 weights in
+    255ths) rewritten; ValueError for anything else."""
     f = File(raw)
     out = bytearray(raw)
     def write(at, fmt, value):
@@ -189,4 +230,10 @@ def patch(raw, header=None, configs=None, parts=None, particles=None, link_tails
             raise ValueError("invalid RE4 link edit")
         at = f.offsets[2] + i * 16 + 8
         out[at:at + 8] = tail
+    for i, (idx, w) in (skins or {}).items():
+        if not 0 <= i < f.c["particles"] or len(idx) != 8 or len(w) != 8 or sum(w) != 255 or not all(
+                0 <= x < 256 for x in (*idx, *w)):
+            raise ValueError("invalid RE4 skin edit")
+        at = f.offsets[0] + i * 100
+        out[at + 0x54:at + 0x64] = bytes(idx) + bytes(w)
     return bytes(out)

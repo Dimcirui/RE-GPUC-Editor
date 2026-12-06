@@ -784,6 +784,16 @@ def driven_vertices(head, mesh_path, pos, ppos, tris) -> np.ndarray:
     """The .mesh's vertices a cloth drives, by its Vertex Selection: its reference mesh's DRIVE_GROUP, or Drive
     Distance from the cloth's rest triangles (``ppos``, ``tris``); raises ``ExportError`` when there are none."""
     h = head.ree_gpuc_header
+    if h.drive_selection == "FILE":
+        if DRIVEN_KEY not in head.keys():
+            raise ExportError("Vertex Selection is As Imported, but the cloth was not imported from a file that drives "
+                              "mesh vertices: choose By Distance or Reference Mesh")
+        driven = np.asarray(head[DRIVEN_KEY], np.int64)
+        if len(driven) and driven.max() >= len(pos):
+            raise ExportError(f"the imported file drives vertex {int(driven.max())}, and "
+                              f"{os.path.basename(mesh_path)} has {len(pos)}: export with its own .mesh, or choose "
+                              f"another Vertex Selection")
+        return driven
     if h.drive_selection == "REFERENCE":
         driven = reference_driven(head, mesh_path)
         if not len(driven):
@@ -972,6 +982,14 @@ def build_bytes(coll, mesh_coll=None, joints: str = "FILE", game: str = "", mesh
                 raise ExportError(f"it keeps a {game_name(own)} file's structure: export it for {game_name(own)}")
             if joints != "FILE":
                 raise ExportError("RE4 keeps its original skinning and output bindings: use As Imported")
+            if head.get("ree_gpuc_re4_mapping") != RE4_MAPPING:
+                raise ExportError("an older version of the add-on imported this RE4 cloth: import the original file "
+                                  "again")
+            if _re4_rewritten(coll, head, part_objs):
+                cfg_objs = sorted(cfg_objs, key=lambda o: o.get(canon.RE4_INDEX_KEY, 1 << 30))
+                f_part = re4.File(stored_file(coll)).geometry()["part_of"]
+                return _build_cloth(coll, head, cfg_objs, part_objs, game, mesh_coll, mesh_file, gpuc_path, False,
+                                    (None, f_part))
             return _build_re4(coll, head, cfg_objs, part_objs)
         return _build_keep(coll, head, cfg_objs, part_objs, joints == "MESH", mesh_coll, mesh_file, gpuc_path, game)
     return _build_cloth(coll, head, cfg_objs, part_objs, game, mesh_coll, mesh_file, gpuc_path)
@@ -1138,10 +1156,12 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                 dropped += 1
                 continue
             cp = j["drivers"][0][0]
-            frame = f["frames"][cp][:, :3].astype(float)          # world -> the particle's local axes
-            world = np.eye(4)
-            world[:3, :3] = j["rotations"][0] @ frame
-            world[3, :3] = f["pos"][cp] + frame.T @ j["offsets"][0]
+            world = None                                         # RE4 stores no bind: the game takes the mesh's
+            if not is_re4:
+                frame = f["frames"][cp][:, :3].astype(float)      # world -> the particle's local axes
+                world = np.eye(4)
+                world[:3, :3] = j["rotations"][0] @ frame
+                world[3, :3] = f["pos"][cp] + frame.T @ j["offsets"][0]
             if k in rebound:                                     # its bone moved: bound at its rest, as new Parts
                 world = (to_game @ np.array(arm.data.bones[rebound[k][0]].matrix_local, float)).T
             score = collections.Counter()
@@ -1153,8 +1173,9 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
             driven.add(bone)
             kept = [new_of.get(p) for p, _ in j["drivers"]]
             if None not in kept and not any(p in fresh for p, _ in skinned[bone]):
-                binds = [] if k in rebound else [(j["rotations"][s], j["offsets"][s], f["frames"][p][:, :3], f["pos"][p])
-                                                 for s, (p, _) in enumerate(j["drivers"])]
+                binds = [] if k in rebound or is_re4 else [
+                    (j["rotations"][s], j["offsets"][s], f["frames"][p][:, :3], f["pos"][p])
+                    for s, (p, _) in enumerate(j["drivers"])]
                 outputs.append(dict(palette=x, world=world, particles=kept, weights=[w for _, w in j["drivers"]],
                                     binds=binds))
                 continue
@@ -1261,9 +1282,19 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
     link_tail = lambda typ, a, b: shapes.get((min(a, b), max(a, b), typ))  # noqa: E731
     if is_re4:
         part_vals = [vals[part_objs.index(o)] for o in order]
-        data = _build_generated_re4(coll, head, arm, cfg_objs, order, part_vals, spec, weighted_bones(), bones,
+        kept = None
+        if source is not None:                        # the file's records, and where each particle was in it
+            file_of = np.full(base, -1, np.int64)
+            for p_file, p_new in new_of.items():
+                file_of[perm[p_new]] = p_file
+            kept = (re4.File(stored_file(coll)).records(), file_of, [int(o[canon.FILE_KEY]) if o in file_start
+                                                                     else None for o in order])
+        data = _build_generated_re4(coll, head, arm, cfg_objs, order, part_vals, spec,
+                                    weighted_bones() if source is None or arm is not None else None, bones,
                                     link_tail, starts, vertices, mesh_coll, find_mesh(coll, mesh_file, gpuc_path)[0],
-                                    notes)
+                                    notes, kept, extra, drop)
+        if source is not None:
+            notes.append(Info("The file is written again from the Parts"))
         return data, list(dict.fromkeys(notes))
     try:
         out = gpuc_build.build(spec, layout, skin_table, link_tail=link_tail, welds=welds, extra=extra, drop=drop)
@@ -1316,15 +1347,25 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
 
 
 def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, weighted, bones, link_tail, starts,
-                         vertices, mesh_coll, mesh_path, notes) -> bytes:
+                         vertices, mesh_coll, mesh_path, notes, kept=None, extra=None, drop=()) -> bytes:
     """RE4 bytes for a cloth made from bones (``re4_build``): skin by the mesh's weighted bones, joints (452 layout)
-    or, with Drive Mesh Vertices, LOD0's vertices (328 layout); the header's RE4 values, the Parts' and Configs'."""
+    or, with Drive Mesh Vertices, LOD0's vertices (328 layout); the header's RE4 values, the Parts' and Configs'.
+    ``kept``: (``re4.File.records``, each particle's index in that file or -1, each Part's file part or None) of
+    an imported RE4 file written again, whose names, roots, record bytes, colliders and header values it keeps;
+    ``weighted`` None: the skin bones are "#k", place k of the mesh's remap."""
     h = head.ree_gpuc_header
-    place = {name: k for k, name in enumerate(weighted)}
+    rec, file_of, file_part = kept if kept is not None else (None, None, [None] * len(part_objs))
+    remap_len = rec["header"]["remap_len"] if rec is not None and weighted is None else len(weighted)
+    place = {name: k for k, name in enumerate(weighted or ())}
     skin_remap = np.zeros((len(spec.positions), 8), np.int64)
     for i, (row, w) in enumerate(zip(spec.skin_bones, spec.skin_w)):
         for k, (b, x) in enumerate(zip(row, w)):
             if not x:
+                continue
+            if weighted is None:
+                if not 0 <= b < 256:
+                    raise ExportError(f"skin bone #{b} is outside the mesh's bone list")
+                skin_remap[i, k] = b
                 continue
             if bones[b] not in place:
                 raise ExportError(f"{bones[b]} skins particles but has no weights in the mesh: RE4 skins the cloth "
@@ -1336,22 +1377,31 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                                                for v in part_vals]) for f in re4.PARTICLE_VALUES])
     part_of = np.concatenate([np.full(len(v["sim_weight"]), k) for k, v in enumerate(part_vals)])
     parts = []
-    for obj in part_objs:
+    for obj, fp in zip(part_objs, file_part):
         p = obj.ree_gpuc_part
-        known = reference.bone_owner(reference.cloth_of(obj), arm, p.root_joint) is not None
-        root = p.root_joint if p.use_root_joint and known else None
-        if p.use_root_joint and root is None:
-            notes.append(f"{obj.name}: its root joint {p.root_joint or '(none)'} is not a bone: written without one")
+        if fp is not None:                            # the file's Part: its root as the file names it
+            root, body10 = rec["parts"][fp]["root"], rec["parts"][fp]["record"][0x10:0x18]
+        else:
+            known = reference.bone_owner(reference.cloth_of(obj), arm, p.root_joint) is not None
+            root = p.root_joint if p.use_root_joint and known else None
+            if p.use_root_joint and root is None:
+                notes.append(f"{obj.name}: its root joint {p.root_joint or '(none)'} is not a bone: written without "
+                             f"one")
+            body10 = struct.pack("<ii", -1, -1)               # RE4 has no CLSP flags: written -1
         parts.append({"name": p.part_name, "config": cfg_objs.index(p.config), "root": root,
-                      "body10": struct.pack("<ii", -1, -1),          # RE4 has no CLSP flags: written -1
+                      "body10": body10,
                       "body24": struct.pack("<4f3i", p.friction, p.bounce, p.stickiness, p.re4_value_30,
                                             p.plane_bits, p.sphere_bits, p.capsule_bits)})
     configs = []
     for obj in cfg_objs:
         c = obj.ree_gpuc_config
-        guid = struct.pack("<4i", c.unk10, c.unk14, c.unk18, c.unk1c)
+        guid = struct.pack("<I4i", 0, c.unk10, c.unk14, c.unk18, c.unk1c)
+        name = obj.name
+        fc = obj.get(canon.RE4_INDEX_KEY) if rec is not None else None
+        if fc is not None and 0 <= fc < len(rec["configs"]):           # the file's Config: its name and GUID
+            name, guid = rec["configs"][fc]["name"], rec["configs"][fc]["record"][0x0C:0x20]
         values = struct.pack("<6f", *(getattr(c, f"re4_value_{o:02x}") for o in range(0x24, 0x3C, 4)))
-        configs.append({"name": obj.name, "body0c": struct.pack("<I", 0) + guid + struct.pack("<i", c.re4_flags_20)
+        configs.append({"name": name, "body0c": guid + struct.pack("<i", c.re4_flags_20)
                         + values + struct.pack("<i", c.re4_flags_3c)})
     capsules, spheres, planes = [], [], []
     for root in by_name(r for r in collision.roots(bpy.context.scene) if r.name in coll.all_objects):
@@ -1371,6 +1421,8 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
             notes.append(f"{obj.name}: left out (a plane's joint must be a bone, its normal not zero)")
             continue
         planes.append((pl.joint, "", struct.pack("<3ff", *(n / np.linalg.norm(n)), pl.distance)))
+    if rec is not None:                               # the file's colliders, as it holds them
+        planes, spheres, capsules = (rec["colliders"][s] for s in (11, 12, 13))
     drive = None
     if vertices:
         if not mesh_path:
@@ -1388,11 +1440,16 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                           f"{os.path.basename(mesh_path)}"))
         if later:
             notes.append(f"{later} vertices picked in later LODs left out: RE4 drives LOD0 alone")
+    header = {"max_velocity": h.max_velocity, "h44": h.re4_unk44, "h60": h.re4_unk60}
+    s14 = None
+    if rec is not None:
+        header = {**rec["header"], "max_velocity": h.max_velocity}
+        if rec["s14"] is not None:
+            s14 = [rec["s14"][i] if i >= 0 else re4_build.S14 for i in file_of]
     try:
-        return re4_build.build(spec, pvalues, part_of, parts, configs,
-                               {"max_velocity": h.max_velocity, "h44": h.re4_unk44, "h60": h.re4_unk60},
-                               skin_remap, len(weighted), link_tail, _weld_links(coll, starts),
-                               {11: planes, 12: spheres, 13: capsules}, drive, notes)
+        return re4_build.build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len, link_tail,
+                               _weld_links(coll, starts), {11: planes, 12: spheres, 13: capsules}, drive, notes,
+                               extra, drop, s14)
     except ValueError as e:
         raise ExportError(str(e)) from e
 
@@ -1653,9 +1710,12 @@ def _re4_properties(pg):
     return out
 
 
+RE4_MAPPING = 3          # an RE4 import older than this keeps no skin or driven joints: imported again
+
+
 def _snapshot_re4(coll):
     head = props.header(coll)
-    head["ree_gpuc_re4_mapping"] = 2
+    head["ree_gpuc_re4_mapping"] = RE4_MAPPING
     for i, obj in enumerate(by_name(props.configs(coll))):
         obj["ree_gpuc_re4_index"] = i
     for obj, pg in [(head, head.ree_gpuc_header)] + [(o, o.ree_gpuc_config) for o in props.configs(coll)] + [
@@ -1679,11 +1739,39 @@ def _re4_changes(obj, pg, allowed, ignored=()):
     return {k: v for k, v in changed.items() if k in allowed}
 
 
+def _re4_rewritten(coll, head, part_objs) -> bool:
+    """Whether an imported RE4 cloth is written again from its Parts (``_build_cloth``): a Part added, or one whose
+    particles or faces changed, or another Drive than its file's; else its values are patched into the file."""
+    file_objs = file_part_objects(part_objs)
+    drives = not re4.File(stored_file(coll)).flags & 4
+    return (len(file_objs) < len(part_objs) or any(canon.edited(o) or canon.attached(o) for o in file_objs)
+            or (head.ree_gpuc_header.drive_mode == "VERTICES") != drives)
+
+
+def _re4_skin_rows(obj, d) -> dict:
+    """Each particle's (8 remap places, 8 weights in 255ths, heaviest first) of an RE4 Part whose painted weights
+    were taken alone; its skin bones are "#k", place k of the mesh's remap."""
+    places = []
+    for name in d["nodes"]:
+        if not name.startswith("#"):
+            raise ExportError(f"{obj.name}: its skin bone {name} is not one of its file's (#0, #1, ...)")
+        places.append(int(name[1:]))
+    rows = {}
+    for i in range(canon.count(d)):
+        w = np.asarray(d["skin_w"][i], float)
+        order = [k for k in np.argsort(-w, kind="stable") if w[k] > 0][:8]
+        q = np.floor(w[order] / max(w[order].sum(), 1e-9) * 255 + 0.5).astype(int)
+        q[0] += 255 - int(q.sum())
+        idx = [places[int(d["skin"][i][k])] for k in order]
+        rows[i] = (idx + [0] * (8 - len(idx)), q.tolist() + [0] * (8 - len(q)))
+    return rows
+
+
 def _build_re4(coll, head, cfg_objs, part_objs):
     arm = next((o.ree_gpuc_part.armature for o in part_objs if o.ree_gpuc_part.armature), None)
     notes = (["The armature is posed, but an RE4 file keeps its rest positions. Put the armature in its rest pose "
               "to match a mesh exported now"] if posed_armature(arm) else [])
-    if head.get("ree_gpuc_re4_mapping") != 2:
+    if head.get("ree_gpuc_re4_mapping") != RE4_MAPPING:
         raise ExportError("an older version of the add-on imported this RE4 cloth: import the original file again")
     raw = stored_file(coll)
     source = re4.File(raw)
@@ -1699,7 +1787,7 @@ def _build_re4(coll, head, cfg_objs, part_objs):
     header = _re4_changes(head, head.ree_gpuc_header, {"max_velocity"}, {"reference_clsp"})
     cfg_changes = [_re4_changes(o, o.ree_gpuc_config, re4.CONFIG) for o in configs]
     part_changes = [{} for _ in range(source.c["parts"])]
-    particle_changes, tails = {}, {}
+    particle_changes, tails, skins = {}, {}, {}
     part_by_index = {}
     for obj in parts:
         i = obj["ree_gpuc_re4_index"]
@@ -1723,6 +1811,9 @@ def _build_re4(coll, head, cfg_objs, part_objs):
                 raise ExportError(f"RE4 has no particle field {name}")
             for j in changed:
                 particle_changes.setdefault(int(sel[j]), {})[name] = float(value[j])
+        if d.get("skin_edited"):
+            skins.update({int(sel[j]): row for j, row in _re4_skin_rows(obj, d).items()})
+            notes.append(Info(f"{obj.name}: its painted skin weights are written into the file"))
     # Only links whose tail changed and edited welds are patched; other tails stay byte-exact.
     per_part = {i: canon.link_tails(o, canon.load(o)) for i, o in part_by_index.items()}
     taken = collections.Counter()
@@ -1753,7 +1844,7 @@ def _build_re4(coll, head, cfg_objs, part_objs):
                 tails[k] = now
             taken[i] += 1
     try:
-        return re4.patch(raw, header, cfg_changes, part_changes, particle_changes, tails), notes
+        return re4.patch(raw, header, cfg_changes, part_changes, particle_changes, tails, skins), notes
     except ValueError as e:
         raise ExportError(str(e)) from e
 
@@ -2246,7 +2337,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     # rebuilt by _build_cloth, which writes one simulation LOD
     lods = not is_re4 and any(struct.unpack_from("<I", raw, gp.offset_of(r["ext"], n))[0]
                               for n in ("interpolations", "restrictions"))
-    editable = not is_re4 and (bool(f["flags"] & 4) or f["vertex"] is not None) and not lods
+    editable = is_re4 or (bool(f["flags"] & 4) or f["vertex"] is not None) and not lods
     fixed = []                                        # parts whose links do not follow from their faces
     for i, block in enumerate(r["parts"]):
         sel = np.where(f["part_of"] == i)[0]
@@ -2293,7 +2384,8 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
             fixed.append(block["part_name"] or f"part {i}")
         welded = bool(np.any((f["part_of"][[ln[0] for ln in f["links"]]] == i)
                              != (f["part_of"][[ln[1] for ln in f["links"]]] == i))) if f["links"] else False
-        pieces = _pieces(data, f["tri_flags"][tri_keep]) if quads is not None and not welded else None
+        one = welded or is_re4                        # RE4 writes one part record per Part
+        pieces = _pieces(data, f["tri_flags"][tri_keep]) if quads is not None and not one else None
         group = None
         for k, piece in enumerate(pieces or [data]):
             piece["tile"] = len(props.parts(coll))
@@ -2321,7 +2413,9 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         bpy.context.view_layer.update()
         for obj in props.parts(coll):
             anchors.record(obj, mesh_coll)
-    if f.get("vertex"):
+    if is_re4 and f["vertex"] is not None:
+        _rebuild_drive_re4(props.header(coll), f, path, notes)
+    elif f.get("vertex"):
         J, S, V, L, _ = f["vertex"]
         notes.append(f"It drives {J} of {V} mesh vertices ({L} LODs) directly: the file's bindings are kept until "
                      f"it is written again from its Parts, then bound again from the exported .mesh")
@@ -2333,9 +2427,11 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         notes.append("Its particles and faces cannot be edited, its skin weights can: it holds interpolations and "
                      "restrictions, which a file written again from its Parts would lose")
     if is_re4:
-        notes = ["RE4: the original skinning, output bindings and collisions are kept from the file and not editable",
-                 "RE4 Config values are named by their offset in the file; their effects are unknown",
-                 "RE4 UVs are generated for selection only; no UVs are written to the file"]
+        notes = [n for n in notes if n not in (NO_MESH,)] + [
+            "RE4: unedited, the file is written back as it is; edited particles, faces or Parts write it again from "
+            "the Parts, keeping its names, Configs, colliders and driven joints",
+            "RE4 Config values are named by their offset in the file; their effects are unknown",
+            "RE4 UVs are generated for selection only; no UVs are written to the file"]
         _snapshot_re4(coll)
     return coll, list(dict.fromkeys(notes))
 
@@ -3008,6 +3104,43 @@ def _rebuild_drive(h, f, path, notes) -> None:
         return
     near = vertex_drive.distances(pos, vertex_drive.tri_frames(f["pos"], f["tris"])).min(1)
     drv = out >= 0
+    inside, outside = near[drv].max(initial=0.0), near[~drv].min(initial=np.inf)
+    if inside < outside:
+        h.drive_distance = float(min((inside + outside) / 2, inside + 0.01))
+    else:
+        notes.append(f"No one Drive Distance gives the file's driven vertices ({int(drv.sum())}): its vertices "
+                     f"{inside * 100:.2f} cm and {outside * 100:.2f} cm from the cloth differ in it; pick them on a "
+                     f"reference mesh (Vertex Selection: Reference Mesh)")
+        h.drive_distance = float(inside + 1e-4)
+
+
+DRIVEN_KEY = "ree_gpuc_driven"     # on an imported RE4 header: the LOD0 vertices its file drives (As Imported)
+
+
+def _rebuild_drive_re4(head, f, path, notes) -> None:
+    """``_rebuild_drive`` for an RE4 file that drives LOD0's vertices (``f["vertex"]``: their indices, the slots
+    used): Vertex Selection As Imported keeps them; the Drive Distance parts them from the other LOD0 vertices of
+    the .mesh beside it, for By Distance."""
+    h = head.ree_gpuc_header
+    driven, slots = f["vertex"]
+    head[DRIVEN_KEY] = [int(v) for v in driven]
+    h.drive_mode = "VERTICES"
+    h.drive_selection = "FILE"
+    h.drive_slots = min(max(slots, 1), vertex_drive.MAX_SLOTS)
+    mesh, why = companion_mesh(path)
+    try:
+        if not mesh:
+            raise ExportError(why)
+        pos, lod_of, _ = mesh_file_vertices(mesh)
+        pos = pos[lod_of == 0]
+        if len(driven) and driven.max() >= len(pos):
+            raise ExportError(f"its LOD0 has {len(pos)} vertices, the .gpuc drives vertex {int(driven.max())}")
+    except ExportError as e:
+        notes.append(f"Drive Distance left at {h.drive_distance * 100:.1f} cm: {e}")
+        return
+    near = vertex_drive.distances(pos, vertex_drive.tri_frames(f["pos"], f["tris"])).min(1)
+    drv = np.zeros(len(pos), bool)
+    drv[driven] = True
     inside, outside = near[drv].max(initial=0.0), near[~drv].min(initial=np.inf)
     if inside < outside:
         h.drive_distance = float(min((inside + outside) / 2, inside + 0.01))

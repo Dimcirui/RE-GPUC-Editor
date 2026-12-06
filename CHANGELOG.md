@@ -5,6 +5,7 @@
 **Scenes saved with 0.x are not read: import their .gpuc files again.**
 
 ### New
+- **Edit imported RE4 cloths** — paint their skin and edit their particles and faces in Edit Mode; the export writes the file again from the Parts, keeping its names, Configs, colliders and driven joints. **Import an RE4 cloth again if an earlier version imported it.**
 - **Dragon's Dogma 2** — `.gpuc.260421224` files import, edit and export like Onimusha's, and new cloth exports for DD2, tied to its `.mesh`'s path and size.
 - **Mesh Path** — a Header setting for RE9, Onimusha and DD2: the `.mesh` the cloth is for, as its prefab names it. Set it to move a cloth to a renamed mesh; new cloth takes the exported `.mesh`'s path and size, and an imported file's path is filled in.
 - **Drive Mesh Vertices** — a Header setting: the cloth moves the mesh's vertices near it directly instead of its bones. Experimental for Wilds and RE9.

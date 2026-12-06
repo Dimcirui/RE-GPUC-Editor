@@ -35,6 +35,11 @@ TABLE = [
      [r"lies within .* of the cloth", r"holds no vertex", r"no LOD0 vertex is driven", r"has no vertex in"],
      "No vertex of the mesh is near enough to the cloth, or none is picked on the reference mesh.",
      "Raise Drive Distance in the Header, or pick the driven vertices on the reference mesh in Edit Mode."),
+    ("NotTheFilesMesh", "The .mesh is not the imported file's",
+     [r"the imported file drives vertex", r"the \.gpuc drives vertex", r"not imported from a file that drives"],
+     "Vertex Selection As Imported drives the vertices the imported file drives, by their place in its .mesh.",
+     "Export with the character's own .mesh (Mesh File), or set Vertex Selection to By Distance or Reference "
+     "Mesh."),
     ("ReferenceMeshMismatch", "The reference mesh does not match",
      [r"reference mesh", r"no longer matches"],
      "The vertices picked on the reference mesh no longer stand for the exported .mesh's.",
@@ -83,8 +88,9 @@ TABLE = [
      "Import the file again as a new cloth, or undo the change."),
     ("RE4Limits", "RE4 keeps its file",
      [r"^RE4", r": RE4 ", r"RE4 keeps", r"RE4 cannot", r"RE4 has no"],
-     "An imported RE4 cloth keeps its file's skinning, outputs, collisions and structure; only its values change.",
-     "Edit its values only, or make a new RE4 cloth from bones."),
+     "An imported RE4 cloth keeps its file's names, Parts, Configs and collisions; its values, skin, particles "
+     "and faces can change.",
+     "Change only those, or make a new RE4 cloth from bones."),
     ("BadGeometry", "Degenerate particles",
      [r"degenerate rest triangle", r"cannot construct rest", r"non-finite", r"merge or move those particles"],
      "Some triangles have no area, or particles sit on one another, so their normals cannot be made.",
@@ -145,7 +151,8 @@ TABLE = [
      "from bones only while each Group holds one Part, and RE4 writes each Part as a block of its own.",
      "Move the Parts so each Part Group holds one (Move, in the Part panel), or import the file as a new cloth."),
     ("SkinBoneNotWritten", "A skin bone cannot be written into the file",
-     [r"its skin bone .* is no bone of", r"skin bones, no room for"],
+     [r"its skin bone .* is no bone of", r"skin bones, no room for", r"is not one of its file's",
+      r"outside the mesh's bone list"],
      "A Part whose particles and faces stay its file's writes its painted skin into the file, which names each "
      "skin bone by its place in the mesh's skeleton.",
      "Paint the weights on bones of the cloth's armature (the mesh's skeleton), or move them to fewer bones."),
