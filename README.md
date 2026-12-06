@@ -18,13 +18,13 @@ This addon allows for creating, editing, importing and exporting RE Engine GPU c
  - Links can be edited one by one in Edit Mode: their own stiffness, a preset's, removed or added.
 
 ## Supported Games
-| Game | Support | Simulation |
+| Game | Edit | Simulation |
 |---|---|---|
 | **Monster Hunter Wilds** | Full | Best result |
 | **Resident Evil Requiem (RE9)** | Full | Basic |
 | **Onimusha: Way of the Sword** | Full | Basic |
 | **Resident Evil 4** | Full | Not supported |
-| **Dragon's Dogma 2** (`.gpuc.260421224`) | Full | Basic |
+| **Dragon's Dogma 2** | Full | Basic |
 
 ## Requirements
 * [Blender 4.2 or higher](https://www.blender.org/download/) (5.1 recommended)
