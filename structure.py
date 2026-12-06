@@ -153,6 +153,14 @@ def _skin(obj, keep, old, slots) -> tuple:
     return used, skin, skin_w
 
 
+def _game_space(co, arm) -> np.ndarray:
+    """The points ``co``, in the armature's space, turned into game space (y up), where ``gpuc_build.direction``
+    tells vertical links from ring links."""
+    from . import fileio
+    m = fileio.ROTATE_BACK @ (np.array(arm.matrix_world, float) if arm is not None else np.eye(4))
+    return np.asarray(co, float) @ m[:3, :3].T
+
+
 def _links(obj, faces, co, keep, old) -> tuple:
     """(links (a, b, type, shape), their tails, whether each tail is its own) of the faces; a link both of whose
     particles are kept, between them before too, keeps its tail and whether it is its own; a new one takes its
@@ -163,6 +171,7 @@ def _links(obj, faces, co, keep, old) -> tuple:
     before = {(min(int(a), int(b)), max(int(a), int(b)), int(t)): (int(s), tuple(map(float, tail)), bool(own))
               for (a, b, t, s), tail, own in zip(old["links"], old["tails"], old["own"])}
     shape_tail = [getattr(obj.ree_gpuc_part, n).tail() for n in gp.SHAPES]
+    game = _game_space(co, canon.skin_armature(obj))
     out, tails, owns = [], [], []
     for a, b, t in ln.tolist():
         ka, kb = keep[a], keep[b]
@@ -170,7 +179,7 @@ def _links(obj, faces, co, keep, old) -> tuple:
         if was is not None:
             shape, tail, own = was
         else:
-            shape = 2 if t == 1 else 3 if t != 0 else (0 if gpuc_build.direction(co[a], co[b]) == "vert" else 1)
+            shape = 2 if t == 1 else 3 if t != 0 else (0 if gpuc_build.direction(game[a], game[b]) == "vert" else 1)
             tail, own = shape_tail[shape], False
         out.append((a, b, t, shape))
         tails.append(tail)
@@ -676,10 +685,11 @@ def from_mesh(src, coll, config=None) -> tuple:
     p.link_preset = generate.LINK_PRESET
     p.driven_bones = "LISTED"
     shape_tail = [getattr(p, s).tail() for s in gp.SHAPES]
+    game = _game_space(co, arm)
     links = []
     for a, b, t in topology.links_of(faces, p.diagonal_bend).tolist():
         links.append((a, b, t, 2 if t == 1 else 3 if t != 0 else
-                      (0 if gpuc_build.direction(co[a], co[b]) == "vert" else 1)))
+                      (0 if gpuc_build.direction(game[a], game[b]) == "vert" else 1)))
     links = np.asarray(links, np.int64).reshape(-1, 4)
     values = {f: np.full(n, canon.DEFAULTS[f], np.float32) for f in canon.FIELD_NAMES}
     data = {"locked": True, "count": n, "tile": tile, "co": co, "tris": tris, "tri_uv": tri_uv, "links": links,

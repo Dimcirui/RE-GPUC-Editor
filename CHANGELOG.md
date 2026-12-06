@@ -58,6 +58,7 @@
 - **Preview Simulation** — hidden in Edit Mode unless it is running.
 
 ### Fixed
+- **Link shapes of Parts made from a mesh** — links down the cloth are now Vertical and links across it Ring, also for links added by editing it in Edit Mode; nearly all were Ring, so the cloth stretched down its length. **Make such Parts from their mesh again.**
 - **Severe slowdown in game** — exported Wilds, RE9 and Onimusha cloth whose triangle count is not a multiple of 4 no longer stalls the GPU. **Export such a cloth again.**
 - **Skin of Parts that keep their file's structure** — such a Part now shows its skin as bone groups and follows the pose; painted weights are written into the file.
 - **Parts with a quad wound the other way** — they are found as grids and attach to their bones.
