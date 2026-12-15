@@ -9,8 +9,9 @@ Maintenance constraints:
   (welded Parts together), and every record of it names only its particles.
 - Skin indices and 452-layout joints are places in the mesh's ``boneRemapList``; the header keeps its length.
 - In the 328 layout the header's h60 is the most slots a driven vertex uses, as RE4's own files store it.
-- A 452 frame's row 2 is the unit edge to the particle's tangent neighbour (+0x50), row 1 the normal made
-  perpendicular to it, row 0 their cross product; the stored tangent and the frame must agree.
+- A 452 frame's row 2 is the unit edge to the particle's tangent neighbour (+0x50), row 1 the stored (+0x4C,
+  quantized) normal made perpendicular to it, row 0 their cross product: the game drives the joint by the frame it
+  builds the same way from the skinned stored normal, so the stored tangent, normal and frame must agree.
 """
 import struct
 
@@ -221,7 +222,8 @@ def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len,
     # outputs
     if vertices is None:
         flags, slots = 4, SLOTS_452
-        frames = _frames_re4(pos, normals, tangent).astype("<f4")
+        stored = np.column_stack([(packed >> s & 1023) * (2 / 1023) - 1 for s in (0, 10, 20)])   # as the game reads it
+        frames = _frames_re4(pos, stored, tangent).astype("<f4")
         recs, out_end, dropped = [[] for _ in range(B)], [], 0
         for o in spec.outputs:
             ps = list(o["particles"])

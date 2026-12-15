@@ -383,7 +383,8 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
             col.prop(h, "mesh_path")
         if h.game == ".221108868" and not keep:
             col.prop(h, "re4_unk44")
-            col.prop(h, "re4_unk60")
+            if h.drive_mode != "VERTICES":
+                col.prop(h, "re4_unk60")
         fields = gpuc_params.header_fields(h.game)
         for name, label, _, kind, known, _, _ in props.HEADER_FIELDS:
             if name not in fields:

@@ -88,6 +88,12 @@ TABLE = [
      "An imported cloth that cannot be written again from its Parts exports by patching its file, and the file's "
      "Parts and particles must be the ones it holds.",
      "Import the file again as a new cloth, or undo the change."),
+    ("RE4BoneWithoutWeights", "RE4 skins only to bones with weights in the mesh",
+     [r"skins particles but has no weights in the mesh"],
+     "RE4 cloth skins its particles only to bones that have weights in the exported .mesh. A bone without weights, "
+     "such as a helper bone at the top of a chain, cannot hold particles.",
+     "In the mesh, give the bone weights, or add a vertex to its vertex group at weight 0, and export the mesh "
+     "again; then export the cloth."),
     ("RE4Limits", "RE4 keeps its file",
      [r"^RE4", r": RE4 ", r"RE4 keeps", r"RE4 cannot", r"RE4 has no"],
      "An imported RE4 cloth keeps what RE4 cannot express: one Part per Group, the fields RE4 files do not have.",

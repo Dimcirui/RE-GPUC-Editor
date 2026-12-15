@@ -118,8 +118,9 @@ REE_GPUC_Header = type("REE_GPUC_Header", (bpy.types.PropertyGroup,), {
                                  description="RE4 only. Effect unknown; may set the collision iterations. "
                                              "Usually 0 (0 to 3); higher with more colliders"),
         "re4_unk60": IntProperty(name="Solver Iterations", default=1,
-                                 description="RE4 only. Effect unknown; may set the solver iterations. Usually 1; "
-                                             "main outfits use 8 to 16"),
+                                 description="RE4 only, with Drive set to Joints. Effect unknown; may set the solver "
+                                             "iterations. Common values: 1 to 16. With Drive Mesh Vertices the "
+                                             "export writes the most cloth triangles a vertex follows"),
         "mesh_path": StringProperty(
             name="Mesh Path",
             description="RE9, Onimusha and DD2 only. The .mesh the cloth is for, as its prefab names it, case kept "
