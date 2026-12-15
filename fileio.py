@@ -1064,18 +1064,23 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
 
     handed = {}                              # RE4: a bone without weights -> the ancestor its skin goes to
 
-    def skin_bone(b):
+    def skin_bone(b, part_bones):
         """RE4 references bones only through the mesh's weighted bones, so a skin bone without weights (a chain's
         end, say) hands its skin to its nearest weighted ancestor and is left undriven: its particles then drive
-        that ancestor's joint. A bone with no weighted ancestor stays, for the export to refuse."""
+        that ancestor's joint. Only an ancestor among its Part's ``part_bones`` takes it: one outside the Part (above
+        a Part's first bone, a constraint-driven helper say) would anchor the cloth to another bone, so the bone
+        stays, for the export to refuse."""
         if not is_re4 or arm is None or not 0 <= b < len(bones):
             return b
-        if b not in handed:
-            weighted = set(weighted_bones())
-            bone = arm.data.bones[bones[b]]
-            while bone is not None and bone.name not in weighted:
-                bone = bone.parent
-            handed[b] = b if bone is None else bones.index(bone.name)
+        weighted = set(weighted_bones())
+        if bones[b] in weighted:
+            return b
+        bone = arm.data.bones[bones[b]].parent
+        while bone is not None and bone.name not in weighted:
+            bone = bone.parent
+        if bone is None or bone.name not in part_bones:
+            return b
+        handed[b] = bones.index(bone.name)
         return handed[b]
 
     slots = 8 if is_re4 else gpuc.skin_slots(layout)
@@ -1117,7 +1122,7 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
             faces.append(tuple(base + i for i in face))
             uvs.append(uv)
         own = [full(b) for b in d["nodes"]]
-        idx = [b if name.startswith("#") else skin_bone(b) for name, b in zip(d["nodes"], own)]
+        idx = [b if name.startswith("#") else skin_bone(b, set(d["nodes"])) for name, b in zip(d["nodes"], own)]
         merge = idx != own                            # a bone handed its skin over: one slot per bone
         for i in range(n):
             row_b, row_w = _skin_row(idx, geo, i, merge)
@@ -1173,7 +1178,6 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                              f"({', '.join(shared[:3])}{', ...' if len(shared) > 3 else ''}) and it is not welded to "
                              f"it: their joints follow both Parts")
         base += n
-    handed = {b: up for b, up in handed.items() if up != b}
     if handed:
         moved_skin = [f"{bones[b]} → {bones[up]}" for b, up in handed.items()]
         notes.append(Info(f"{len(handed)} skin bones have no weights in the mesh, so their particles skin to the "
@@ -1410,8 +1414,9 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                 skin_remap[i, k] = b
                 continue
             if bones[b] not in place:
-                raise ExportError(f"{bones[b]} skins particles, and neither it nor a bone above it has weights in "
-                                  f"the mesh: RE4 skins the cloth by the mesh's weighted bones")
+                raise ExportError(f"{bones[b]} skins particles but has no weights in the mesh, and RE4 follows only "
+                                  f"the mesh's weighted bones: give it weights, or add a vertex to its vertex group "
+                                  f"at weight 0, and export the mesh again")
             skin_remap[i, k] = place[bones[b]]
     if (spec.skin_w > 0).sum(1).max(initial=0) > 8:
         raise ExportError("a particle has more than 8 skin bones (RE4 takes 8)")

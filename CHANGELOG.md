@@ -14,7 +14,7 @@
 - **Drive Mesh Vertices** — a Header setting: the cloth moves the mesh's vertices near it directly instead of its bones. Experimental for Wilds and RE9.
 - **Reference Mesh** — pick the vertices the cloth drives on the exported `.mesh`, imported as it is ("Import Reference Mesh", GPUC: Driven Vertices panel); the picks carry over when it is imported again.
 - **RE4 cloth from bones** — a cloth created for RE4 now exports for RE4, driving joints or LOD0's vertices.
-- **RE4 chain ends without weights** — bones with no weights in the mesh, such as chain ends, no longer stop an RE4 export: their particles skin to the weighted bone above them, which they drive, and the bones follow it.
+- **RE4 chain ends without weights** — a Part's bones with no weights in the mesh, such as chain ends, no longer stop an RE4 export when a bone above them in the Part has weights: their particles skin to that bone, which they drive, and the bones follow it.
 - **RE4 collision planes** — Collision From Bones adds a Plane for RE4 cloth; spheres are written as spheres.
 - **Force Export** — in the export dialog: exports without a matching `.mesh`, the joints taken from the scene's weights.
 - **Edit imported Parts** — move, add, remove and reconnect particles of an imported cloth in Edit Mode, cut slits and repaint its skin; the export writes the file again from the Parts. Works on game files whose parts do not attach to bones. **Import a cloth again to edit it if an earlier version imported it.**
