@@ -63,6 +63,7 @@
 - **Presets** — GPUC: Presets keeps Header, Config and Part presets; Part presets no longer hold the link stiffness, and Collision, Weld and preview presets are gone.
 - **Draw Through** — particles and links can now be drawn through other meshes but not through the cloth's own near side (the default), so a sleeve no longer shows its far side and a bend link shows on the concave side only; Everything and Nothing remain.
 - **Preview Simulation** — hidden in Edit Mode unless it is running.
+- **Import and export messages** — the notes that came with every import or export are gone, and an import shows only problems as warnings.
 
 ### Fixed
 - **Link shapes of Parts made from a mesh** — links down the cloth are now Vertical and links across it Ring, also for links added by editing it in Edit Mode; nearly all were Ring, so the cloth stretched down its length. **Make such Parts from their mesh again.**
