@@ -1183,8 +1183,8 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                           f"weighted bone above them and they are not driven: {', '.join(moved_skin[:3])}"
                           f"{', ...' if len(moved_skin) > 3 else ''}"))
     if cut:
-        notes.append(f"{cut} particles skinned to more bones than {game_name(ext)} takes ({slots}): the lightest "
-                     f"left out")
+        notes.append(Info(f"{cut} particles skinned to more bones than {game_name(ext)} takes ({slots}): the "
+                          f"lightest left out"))
 
     # the file's driven joints, at the file's binds
     outputs, moved, dropped, driven, rebound = [], 0, 0, set(), {}
@@ -1299,7 +1299,7 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                 keep_batch.append(b)
                 filled += size
         batch_of = _batch_of(sizes, pairs, notes, keep_batch)
-        _one_batch(outputs, batch_of, notes)
+        _one_batch(outputs, batch_of)
     # a block of one file part's pieces, each as imported: its particles back in the file's order
     perm = np.arange(base)                            # each particle's place in the file written
     for b in grouped:
@@ -1763,9 +1763,8 @@ def _batch_of(sizes, welded, notes, keep=None) -> np.ndarray:
     return out
 
 
-def _one_batch(outputs, batch_of, notes) -> None:
+def _one_batch(outputs, batch_of) -> None:
     """Keep each driven joint's particles in the batch of its heaviest; a joint that loses some sums to 1 again."""
-    dropped = 0
     for o in outputs:
         if not o["particles"]:
             continue
@@ -1773,12 +1772,8 @@ def _one_batch(outputs, batch_of, notes) -> None:
         keep = [(p, w) for p, w in zip(o["particles"], o["weights"]) if batch_of[p] == b]
         if len(keep) == len(o["particles"]):
             continue
-        dropped += len(o["particles"]) - len(keep)
         total = sum(w for _, w in keep)
         o["particles"], o["weights"] = [p for p, _ in keep], [w / total for _, w in keep]
-    if dropped:
-        notes.append(f"{dropped} particles left out of driven joints: they were in another batch than the joint's "
-                     f"heaviest particle")
 
 
 NAMES_UNKNOWN = "Joint Indices As Imported: the driven joints' bones were not recorded at import (no mesh collection)"
@@ -2075,11 +2070,9 @@ def _write_blocks(g, h, cfg_objs, part_objs, part_vals, notes, arm=None, starts=
     game = gp.ext_of(g.layout)
     values = {name: getattr(h, name) for name in gp.header_fields(game)}
     values["calculate_mode"] = h.bl_rna.properties["calculate_mode"].enum_items[h.calculate_mode].value
-    if vertices and values["kernel_flags"] & 4:
-        notes.append("Kernel Flags: Mesh Multi Joint Deform turned off (the cloth drives mesh vertices)")
+    if vertices:                                      # the bit follows Drive
         values["kernel_flags"] &= ~4
-    elif not vertices and not values["kernel_flags"] & 4:
-        notes.append("Kernel Flags: Mesh Multi Joint Deform kept on (the exported file requires it)")
+    else:
         values["kernel_flags"] |= 4
     gp.write_header(header, values, game)
     # configs and their curves' keys

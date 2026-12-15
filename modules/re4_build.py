@@ -224,14 +224,13 @@ def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len,
         flags, slots = 4, SLOTS_452
         stored = np.column_stack([(packed >> s & 1023) * (2 / 1023) - 1 for s in (0, 10, 20)])   # as the game reads it
         frames = _frames_re4(pos, stored, tangent).astype("<f4")
-        recs, out_end, dropped = [[] for _ in range(B)], [], 0
+        recs, out_end = [[] for _ in range(B)], []
         for o in spec.outputs:
             ps = list(o["particles"])
             if not ps:
                 continue
             b = int(batch_of[ps[0]])
             keep = [(p, w) for p, w in zip(ps, o["weights"]) if batch_of[p] == b][:slots]
-            dropped += len(ps) - len(keep)
             total = sum(w for _, w in keep)
             r = struct.pack("<I", o["palette"])
             for k in range(slots):
@@ -241,9 +240,6 @@ def build(spec, pvalues, part_of, parts, configs, header, skin_remap, remap_len,
                 else:
                     r += struct.pack("<If", 0xFFFFFFFF, 0.0) + IDENTITY_34
             recs[b].append(r)
-        if dropped:
-            notes.append(f"{dropped} particle slots of driven joints left out: they were in another batch than the "
-                         f"joint's first particle")
         outputs = b"".join(r for lst in recs for r in lst)
         out_end = np.cumsum([len(lst) for lst in recs]).tolist()
     else:
