@@ -753,12 +753,27 @@ def skin_bones(d) -> list:
     return [n for k, n in enumerate(d["nodes"]) if k in used]
 
 
+_body: set = set()
+
+
+def body_bones() -> set:
+    """The games' body bones (``data/body_bones.json``, made by ``tools/body_bones.py``), which cloth never drives;
+    cached."""
+    if not _body:
+        import json
+        import os
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "body_bones.json")
+        _body.update(json.load(open(path, encoding="utf-8")))
+    return _body
+
+
 def driven_names(obj, d) -> list:
-    """The bones the Part drives (its Driven Bones setting): its skin bones, or the bones listed."""
+    """The bones the Part drives (its Driven Bones setting): its skin bones but the body's, or the bones listed."""
     p = obj.ree_gpuc_part
     if p.driven_bones == "LISTED":
         return list(dict.fromkeys(b.name for b in p.driven_list if b.name))
-    return skin_bones(d)
+    body = body_bones()
+    return [b for b in skin_bones(d) if b not in body]
 
 
 def skin_armature(obj):

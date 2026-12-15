@@ -47,8 +47,10 @@ TABLE = [
      "and do not edit its vertices."),
     ("NothingDriven", "No bone is driven",
      [r"no bone is driven"],
-     "No Part drives a bone that has weights in the mesh, so nothing in game would move.",
-     "List the bones a Part drives (Driven Bones in the Part panel), or give those bones weights in the mesh."),
+     "No Part drives a bone that has weights in the mesh, so nothing in game would move. Skin Bones "
+     "never drives body bones.",
+     "Skin the Parts to the cloth's own bones, or list the bones a Part drives (Driven Bones in the Part panel), "
+     "and give those bones weights in the mesh."),
     ("NewBonesNeedMeshIndices", "New Parts drive bones the file does not",
      [r"drive bones its file does not"],
      "An imported cloth takes its driven joints' indices from its file; new bones need the exported .mesh's.",

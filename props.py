@@ -721,10 +721,9 @@ class REE_GPUC_BoneName(bpy.types.PropertyGroup):
     """A bone of a list, by name (``name``)."""
 
 
-DRIVEN_BONES = [("SKIN", "Skin Bones", "Drive every bone the Part is skinned to; a Part made from bones drives its "
-                                       "own bones"),
-                ("LISTED", "Listed", "Drive only the bones listed. Use when the skin also names bones the cloth "
-                                     "must not move, such as weights taken from the body")]
+DRIVEN_BONES = [("SKIN", "Skin Bones", "Drive every bone the Part is skinned to but the body's (spine, limbs, "
+                                       "neck and their helper bones); a Part made from bones drives its own bones"),
+                ("LISTED", "Listed", "Drive only the bones listed")]
 
 
 class REE_GPUC_Part(bpy.types.PropertyGroup):

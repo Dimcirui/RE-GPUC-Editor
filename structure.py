@@ -674,7 +674,7 @@ def from_mesh(src, coll, config=None) -> tuple:
     """A new editable Part of the cloth made of the mesh ``src`` (its modifiers applied, its Armature modifiers
     not): its vertices the particles at rest, its faces, its UV map, its weights to the cloth's armature's bones
     as the skin (the heaviest up to the game's bones, in 255ths), links from the faces with the Part's link
-    settings, default values, Driven Bones Listed and empty. Returns (Part, notice); raises ``ValueError`` when the
+    settings, default values. Returns (Part, notice); raises ``ValueError`` when the
     mesh is no cloth."""
     from . import generate, props
     arm = generate._armature(coll)
@@ -722,7 +722,6 @@ def from_mesh(src, coll, config=None) -> tuple:
     parent = arm.data.bones[heaviest].parent
     p.root_joint = parent.name if parent is not None else heaviest
     p.link_preset = generate.LINK_PRESET
-    p.driven_bones = "LISTED"
     shape_tail = [getattr(p, s).tail() for s in gp.SHAPES]
     game = _game_space(co, arm)
     links = []
@@ -746,8 +745,8 @@ def from_mesh(src, coll, config=None) -> tuple:
     follow.record(obj)
     bpy.context.view_layer.update()
     anchors.record(obj)
-    text = (f"Made from {src.name}: {n} particles, {len(links)} links. List the bones it drives (Driven Bones) and "
-            f"paint Simulation weight 0 where it is held")
+    text = (f"Made from {src.name}: {n} particles, {len(links)} links. Paint Simulation weight 0 where it is "
+            f"held")
     if outside:
         text += f"; {outside} UV corners outside 0-1 were clamped"
     return obj, text

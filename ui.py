@@ -525,7 +525,7 @@ def _driven_bones(layout, obj):
     if body is None:
         return
     if p.driven_bones == "SKIN":
-        body.label(text="Every bone the Part is skinned to is driven by its particles")
+        body.label(text="Every bone the Part is skinned to but the body's is driven by its particles")
         body.operator("ree_gpuc.driven_from_skin", icon="BONE_DATA")
         return
     row = body.row()

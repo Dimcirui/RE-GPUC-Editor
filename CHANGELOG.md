@@ -43,7 +43,7 @@
 - **Export in a pose** — particles are written where the current pose carries them, as RE Mesh Editor writes the mesh, so a cloth exported with its posed mesh still fits it.
 - **Imported cloths in another game** — a Wilds, RE9 or Onimusha file kept as imported exports for the other two.
 - **Part from Mesh** — make a Part from any mesh with a UV map and bone weights; it exports and edits like an imported one.
-- **Driven Bones** — a Part setting: drive every bone it is skinned to, or only the bones listed.
+- **Driven Bones** — a Part setting: drive every bone it is skinned to but the body's, or only the bones listed. A Part from Mesh no longer starts with an empty list.
 - **New Parts in imported cloths** — add Parts made from bones to an imported Wilds, RE9 or Onimusha cloth; bones its file does not drive are driven From Mesh.
 - **Edit as Mesh** — a Part made from bones becomes an editable mesh, as an imported Part is, and exports as before; Regenerate from Bones goes back.
 - **Normalize Skin** — in the Part panel of an editable Part: each particle keeps at most the game's number of bones, summing to 1, as the export writes them. The Part now follows the pose, and Blender's Normalize leaves its value groups alone.

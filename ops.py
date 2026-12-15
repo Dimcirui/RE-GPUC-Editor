@@ -1627,7 +1627,7 @@ class REE_GPUC_OT_driven_remove(bpy.types.Operator):
 
 
 class REE_GPUC_OT_driven_from_skin(bpy.types.Operator):
-    """List every bone the Part is skinned to as its driven bones, to remove the ones the cloth must not move"""
+    """List the bones Skin Bones drives (every skin bone but the body's) as the Part's driven bones, to edit them"""
     bl_idname = "ree_gpuc.driven_from_skin"
     bl_label = "List Skin Bones"
     bl_options = {"REGISTER", "UNDO"}
@@ -1640,8 +1640,10 @@ class REE_GPUC_OT_driven_from_skin(bpy.types.Operator):
         obj = _driven_part(context)
         p = obj.ree_gpuc_part
         p.driven_list.clear()
+        body = canon.body_bones()
         for name in canon.skin_bones(canon.load(obj)):
-            p.driven_list.add().name = name
+            if name not in body:
+                p.driven_list.add().name = name
         p.driven_bones = "LISTED"
         return {"FINISHED"}
 
