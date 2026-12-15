@@ -65,6 +65,7 @@
 - **Preview Simulation** — hidden in Edit Mode unless it is running.
 - **Import and export messages** — the notes that came with every import or export are gone, and an import shows only problems as warnings.
 - **Export settings that cannot apply** — the export picks the one that can instead of stopping: Joint Indices From Mesh when new Parts drive bones the file does not (As Imported when the file's bones are unknown), the `.mesh` of the export's game when several lie beside the `.gpuc`, and Drive Distance when no imported file's vertices are kept. RE4 cloths may keep several Parts in one Part Group.
+- **Edit Mode changes** — faces of more than 4 corners are split into triangles, particles on no face and faces on another's corners are removed, and new particles without skin weights take their neighbours', instead of the change being undone. Painted skin ignores vertex groups that are no bones, and a particle whose weights were all wiped keeps its last.
 
 ### Fixed
 - **Link shapes of Parts made from a mesh** — links down the cloth are now Vertical and links across it Ring, also for links added by editing it in Edit Mode; nearly all were Ring, so the cloth stretched down its length. **Make such Parts from their mesh again.**

@@ -55,6 +55,68 @@ def _read(obj) -> tuple:
     return co.reshape(-1, 3), faces, face_uv, ids
 
 
+def _n(k: int, word: str) -> str:
+    return f"{k} {word}{'' if k == 1 else 's'}"
+
+
+def _tidy(obj) -> list:
+    """Make an edited mesh a cloth where that is plain: faces of more than 4 corners split into triangles, a face on
+    another's corners and particles on no face removed, and a particle without skin weights given its neighbours'
+    (repeated outwards). Returns what was done, for the notice; object mode."""
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    done = []
+    big = [f for f in bm.faces if len(f.verts) > 4]
+    if big:
+        bmesh.ops.triangulate(bm, faces=big)
+        done.append(f"{_n(len(big), 'face')} of more than 4 corners split into triangles")
+    bm.verts.index_update()
+    seen, twins = set(), []
+    for f in bm.faces:
+        key = frozenset(v.index for v in f.verts)
+        if key in seen:
+            twins.append(f)
+        seen.add(key)
+    if twins:
+        bmesh.ops.delete(bm, geom=twins, context="FACES_ONLY")
+        done.append(f"{_n(len(twins), 'face')} on another's corners removed")
+    loose = [v for v in bm.verts if not v.link_faces]
+    if loose:
+        bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        done.append(f"{_n(len(loose), 'particle')} on no face removed")
+    bones = {obj.vertex_groups[n].index for n in canon.skin_group_names(obj) if n in obj.vertex_groups}
+    layer = bm.verts.layers.deform.active
+    filled = 0
+    if bones and layer is not None:
+        def skin(v):
+            return {k: w for k, w in v[layer].items() if k in bones and w > 0}
+        bare = [v for v in bm.verts if not skin(v)]
+        while bare:
+            got = {}
+            for v in bare:
+                near = [s for s in (skin(e.other_vert(v)) for e in v.link_edges) if s]
+                if near:
+                    total = collections.Counter()
+                    for s in near:
+                        total.update({k: w / len(near) for k, w in s.items()})
+                    got[v] = total
+            if not got:
+                break
+            for v, total in got.items():
+                for k, w in total.items():
+                    v[layer][k] = w
+            filled += len(got)
+            bare = [v for v in bare if v not in got]
+    if filled:
+        done.append(f"{_n(filled, 'particle')} without skin weights took the neighbours' weights")
+    if done:
+        bm.to_mesh(obj.data)
+        obj.data.update()
+    bm.free()
+    return done
+
+
 def _check(n, faces, co) -> None:
     used = {v for f in faces for v in f}
     if len(used) != n:
@@ -126,10 +188,13 @@ def normalize_skin(obj, only=None) -> tuple:
     return changed, removed, empty
 
 
-def _skin(obj, keep, old, slots) -> tuple:
+def _skin(obj, keep, old, slots, skip=()) -> tuple:
     """(bone names, skin as indices into them, weights in 255ths): kept particles whose groups still hold their
-    weights keep them exactly."""
+    weights keep them exactly, and those left with none keep their last. ``skip``: groups left out."""
     names, w = canon.skin_groups(obj)
+    if skip:
+        cols = [k for k, n in enumerate(names) if n not in skip]
+        names, w = [names[k] for k in cols], w[:, cols]
     have = canon.skin_dense(old)
     rows = []
     for v in range(len(w)):
@@ -142,6 +207,10 @@ def _skin(obj, keep, old, slots) -> tuple:
                              for k in range(old["skin"].shape[1]) if old["skin_w"][i, k] > 0])
                 continue
         order = [k for k in np.argsort(-w[v], kind="stable") if w[v, k] > 0][:slots]
+        if not order and i >= 0:                       # its weights all wiped: it keeps its last skin
+            rows.append([(old["nodes"][old["skin"][i, k]], int(round(old["skin_w"][i, k] * 255)))
+                         for k in range(old["skin"].shape[1]) if old["skin_w"][i, k] > 0])
+            continue
         if not order:
             raise ValueError(f"particle {v} has no skin weights: paint it in a bone's group")
         rows.append([(names[k], int(u)) for k, u in zip(order, _u8(w[v, order], 255)) if u > 0])
@@ -780,11 +849,9 @@ def adopt_skin(obj) -> str:
     """Take the Part's bone groups as its skin, its particles and faces unchanged (a Part whose structure stays its
     file's), and rebuild the mesh; return the notice. Raises ``ValueError`` (the caller restores the last skin)."""
     old = canon.load(obj)
-    names, skin, skin_w = _skin(obj, np.arange(canon.count(old)), old, old["skin"].shape[1])
     arm = canon.skin_armature(obj)
-    lost = [n for n in names if arm is not None and n not in arm.data.bones]
-    if lost:
-        raise ValueError(f"its skin bone {lost[0]} is no bone of {arm.name}")
+    skip = {n for n in canon.skin_groups(obj)[0] if arm is not None and n not in arm.data.bones}  # no bone: ignored
+    names, skin, skin_w = _skin(obj, np.arange(canon.count(old)), old, old["skin"].shape[1], skip)
     canon.store(obj, {**old, "nodes": names, "skin": skin, "skin_w": skin_w, "skin_edited": True})
     canon.build_mesh(obj)
     from . import sim
@@ -796,6 +863,7 @@ def adopt(obj) -> str:
     """Take the Part's mesh as its new structure and rebuild the mesh; return the notice. Raises ``ValueError``
     (the caller restores the last structure) when the mesh is no cloth."""
     old = canon.load(obj)
+    tidied = _tidy(obj)
     co, faces, face_uv, ids = _read(obj)
     n = len(co)
     _check(n, faces, co)
@@ -829,4 +897,6 @@ def adopt(obj) -> str:
     text = f"Structure changed: {n} particles ({added} new, {gone} removed), {len(links)} links"
     if dropped:
         text += f"; {dropped} welded pairs lost a particle and were dropped"
+    if tidied:
+        text += "; " + "; ".join(tidied)
     return text if canon.made_here(obj) else text + "; the export writes the file again from the Parts"
