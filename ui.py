@@ -666,9 +666,9 @@ class REE_GPUC_PT_links(_Sidebar, bpy.types.Panel):
         d = canon.load(obj)
         s = context.scene.ree_gpuc
         layout = self.layout
-        why = linkedit.why_not(obj, d)
+        why = linkedit.why_not(obj)
         if why:
-            layout.label(text=why[0].upper() + why[1:], icon="INFO")
+            layout.label(text=why, icon="INFO")
             return
         every, idx = linkedit.between(obj, d), linkedit.picked(obj, d, context.scene)
         ln, tails = canon.links(d), canon.link_tails(obj, d)
@@ -695,7 +695,7 @@ class REE_GPUC_PT_links(_Sidebar, bpy.types.Panel):
         layout.operator("ree_gpuc.link_apply_preset", text=f"Apply to {len(idx)} Selected Links", icon="CHECKMARK")
         layout.label(text="Links")
         sub = layout.column(align=True)
-        sub.enabled = not linkedit.why_not(obj, d, structure=True)
+        sub.enabled = not linkedit.why_not(obj, structure=True)
         sub.operator("ree_gpuc.link_remove", text=f"Remove {len(idx)} Links", icon="X")
         sub.operator_menu_enum("ree_gpuc.link_add", "shape", text="Add Link Between Two", icon="ADD")
         if not sub.enabled:

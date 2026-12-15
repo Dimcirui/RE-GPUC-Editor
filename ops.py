@@ -23,6 +23,12 @@ def refused(op, message: str) -> set:
     return {"CANCELLED"}
 
 
+def greyed(cls, why: str) -> bool:
+    """A ``poll`` result that greys out the operator's button, ``why`` in its tooltip."""
+    cls.poll_message_set(why)
+    return False
+
+
 def problem(op, message: str) -> str:
     """Report ``message`` as an error; a named problem (``errors.explain``) gets its name in the report and a popup
     that says what it means and how to fix it. Returns the name, "" for none."""
@@ -348,8 +354,7 @@ class REE_GPUC_OT_create_header(bpy.types.Operator):
     def execute(self, context):
         arm = bpy.data.objects.get(self.armature)
         if arm is None or arm.type != "ARMATURE":
-            self.report({"ERROR"}, "Choose the armature the cloth is on")
-            return {"CANCELLED"}
+            return refused(self, "Choose the armature the cloth is on")
         _settings(context).target = generate.new_collection(self.name, arm, self.game)
         return {"FINISHED"}
 
@@ -544,7 +549,12 @@ class _PartOptions:
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return obj is not None and obj.type == "ARMATURE" and obj.mode == "POSE"
+        if obj is None or obj.type != "ARMATURE" or obj.mode != "POSE":
+            return False
+        if props.re4_without_bones(_settings(context).target):
+            return greyed(cls, "The cloth was imported without its mesh collection: import it again with the mesh "
+                               "collection to add Parts")
+        return True
 
     def invoke(self, context, event):
         return context.window_manager.invoke_props_dialog(self)
@@ -559,9 +569,6 @@ class _PartOptions:
     def execute(self, context):
         s = _settings(context)
         arm = context.active_object
-        if props.re4_without_bones(s.target):
-            return refused(self, f"{s.target.name} keeps an RE4 file imported without its mesh collection and cannot "
-                                 f"take new parts. Import the file again with the mesh collection")
         try:
             lay = generate.layout(arm, self.chains(arm), self.closed, self.truncate, self.sub_rows, self.sub_cols,
                                   self.anchor_rows, self.anchor_gap, self.hem_rows, self.side_cols,
@@ -806,6 +813,10 @@ class REE_GPUC_OT_remove_collider(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _selected_bones(arm) -> list:
+    return [pb for pb in arm.pose.bones if getattr(pb, "select", False) or getattr(pb.bone, "select", False)]
+
+
 class REE_GPUC_OT_collider_from_bones(bpy.types.Operator):
     """Add .gpuc collision on the selected bones: a sphere on each bone's head, a capsule between the heads of
     two bones, or a plane through each bone's head facing its +Y"""
@@ -818,19 +829,20 @@ class REE_GPUC_OT_collider_from_bones(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return obj is not None and obj.type == "ARMATURE" and obj.mode == "POSE"
+        if obj is None or obj.type != "ARMATURE" or obj.mode != "POSE":
+            return False
+        n = len(_selected_bones(obj))
+        if not n:
+            return greyed(cls, "Select the bones to add collision on")
+        if _settings(context).collider_kind == "CAPSULE" and n > 2:
+            return greyed(cls, "Select one or two bones for a capsule")
+        return True
 
     def execute(self, context):
         from . import collision
         s = _settings(context)
         arm = context.active_object
-        sel = [pb for pb in arm.pose.bones if getattr(pb, "select", False) or getattr(pb.bone, "select", False)]
-        if not sel:
-            self.report({"ERROR"}, "Select a bone")
-            return {"CANCELLED"}
-        if s.collider_kind == "CAPSULE" and len(sel) > 2:
-            self.report({"ERROR"}, "Select one or two bones for a capsule")
-            return {"CANCELLED"}
+        sel = _selected_bones(arm)
         if s.target is None:
             s.target = generate.new_collection(arm.name, arm)
         if s.collider_kind == "PLANE":
@@ -1136,15 +1148,17 @@ class REE_GPUC_OT_edit_particles(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(props.parts(_settings(context).target))
+        parts = props.parts(_settings(context).target)
+        if not parts:
+            return False
+        if not any(o.visible_get() for o in parts):
+            return greyed(cls, "Every Part of the cloth is hidden: show the Parts to select particles on")
+        return True
 
     def execute(self, context):
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         objs = [o for o in props.parts(_settings(context).target) if o.visible_get()]
-        if not objs:
-            self.report({"ERROR"}, "No visible part")
-            return {"CANCELLED"}
         for o in context.view_layer.objects.selected:
             o.select_set(False)
         for o in objs:
@@ -1263,6 +1277,22 @@ class REE_GPUC_OT_part_shape(bpy.types.Operator):
         return {"FINISHED"}
 
 
+def _field_in_game(cls, context, objs) -> bool:
+    """``poll``: whether the chosen particle value is one the game of each Part in ``objs`` has."""
+    field = _settings(context).field
+    if field not in fileio.re4.PARTICLE_VALUES and any(props.is_re4_object(o) for o in objs):
+        return greyed(cls, "RE4 Parts have no such particle value: choose another")
+    return True
+
+
+def _paint_target(context):
+    """The Part Paint acts on: the active one, else the cloth's first."""
+    if props.is_part(context.active_object):
+        return context.active_object
+    parts = props.parts(_settings(context).target)
+    return parts[0] if parts else None
+
+
 class REE_GPUC_OT_set_value(bpy.types.Operator):
     """Set the chosen particle value on the selected particles"""
     bl_idname = "ree_gpuc.set_value"
@@ -1271,7 +1301,9 @@ class REE_GPUC_OT_set_value(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == "EDIT_MESH" and any(props.is_part(o) for o in context.objects_in_mode)
+        if context.mode != "EDIT_MESH" or not any(props.is_part(o) for o in context.objects_in_mode):
+            return False
+        return _field_in_game(cls, context, context.objects_in_mode)
 
     def execute(self, context):
         s = _settings(context)
@@ -1281,8 +1313,6 @@ class REE_GPUC_OT_set_value(bpy.types.Operator):
             value = min(max(value, 0.0), 1.0)
         count, clipped = 0, []
         for obj in context.objects_in_mode:
-            if props.is_re4_object(obj) and s.field not in fileio.re4.PARTICLE_VALUES:
-                return refused(self, f"RE4 has no particle field {s.field}")
             g = obj.vertex_groups.get(canon.group_name(s.field)) if props.is_part(obj) else None
             if g is None or not canon.has(obj):
                 continue
@@ -1315,13 +1345,12 @@ class REE_GPUC_OT_paint(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return bool(props.parts(_settings(context).target)) or props.is_part(context.active_object)
+        obj = _paint_target(context)
+        return obj is not None and _field_in_game(cls, context, [obj])
 
     def execute(self, context):
         s = _settings(context)
-        obj = context.active_object if props.is_part(context.active_object) else props.parts(s.target)[0]
-        if props.is_re4_object(obj) and s.field not in fileio.re4.PARTICLE_VALUES:
-            return refused(self, f"RE4 has no particle field {s.field}")
+        obj = _paint_target(context)
         s.colour_by = s.field
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
@@ -1459,8 +1488,12 @@ class REE_GPUC_OT_attach_to_bones(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return (context.mode == "OBJECT" and props.is_part(obj) and canon.file_part(obj)
-                and not canon.attached(obj) and not props.re4_without_bones(_cloth_of(obj)))
+        if not (context.mode == "OBJECT" and props.is_part(obj) and canon.file_part(obj)
+                and not canon.attached(obj) and not props.re4_without_bones(_cloth_of(obj))):
+            return False
+        if canon.edited(obj):
+            return greyed(cls, "Its particles or faces were edited: import the file again to attach it")
+        return True
 
     def execute(self, context):
         from . import structure
@@ -1481,12 +1514,19 @@ class REE_GPUC_OT_follow_bones(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
+        from . import fit
         obj = context.active_object
-        return context.mode == "OBJECT" and props.is_part(obj) and canon.has(obj) and not canon.attached(obj)
+        if not (context.mode == "OBJECT" and props.is_part(obj) and canon.has(obj) and not canon.attached(obj)):
+            return False
+        if fit._fittable(obj):
+            return greyed(cls, "Its particles keep their file's places: an imported RE4 cloth, or one simulated in "
+                               "several LODs")
+        return True
 
     def execute(self, context):
-        from . import follow
-        objs = [o for o in context.selected_objects if props.is_part(o) and canon.has(o) and not canon.attached(o)]
+        from . import fit, follow
+        objs = [o for o in context.selected_objects
+                if props.is_part(o) and canon.has(o) and not canon.attached(o) and not fit._fittable(o)]
         objs = objs or [context.active_object]
         total = 0
         for obj in objs:
@@ -1506,7 +1546,8 @@ class _AnchorOp:
     def poll(cls, context):
         return context.mode == "OBJECT" and bool(props.parts(_settings(context).target))
 
-    def _parts(self, context):
+    @staticmethod
+    def _parts(context):
         coll = _settings(context).target
         chosen = [o for o in context.selected_objects if props.is_part(o) and o.name in coll.all_objects]
         return chosen or props.parts(coll)
@@ -1517,6 +1558,15 @@ class REE_GPUC_OT_refit_to_mesh(_AnchorOp, bpy.types.Operator):
     to them stays. Then anchor them to it again. The selected Parts of the active cloth, else all of them"""
     bl_idname = "ree_gpuc.refit_to_mesh"
     bl_label = "Refit to Mesh"
+
+    @classmethod
+    def poll(cls, context):
+        from . import anchors
+        if not super().poll(context):
+            return False
+        if not any(anchors.ANCHOR_KEY in o.keys() for o in cls._parts(context)):
+            return greyed(cls, "No Part is anchored to the mesh: Anchor to Mesh first")
+        return True
 
     def execute(self, context):
         from . import anchors
@@ -1531,8 +1581,6 @@ class REE_GPUC_OT_refit_to_mesh(_AnchorOp, bpy.types.Operator):
                 continue
             total, done = total + moved, done + 1
             obj["ree_gpuc_check"] = "; ".join(generate.check(obj) + anchors.problems(obj)) or "ok"
-        if not done and not left:
-            return refused(self, "No Part is anchored to the mesh: Anchor to Mesh first")
         if left and not total:
             return refused(self, "; ".join(left[:2]))
         self.report({"WARNING"} if left else {"INFO"},
@@ -1797,10 +1845,12 @@ class REE_GPUC_OT_import_reference(bpy.types.Operator, ImportHelper):
 
     filter_glob: bpy.props.StringProperty(default="*.mesh.*", options={"HIDDEN"})
 
+    @classmethod
+    def poll(cls, context):
+        return _cloth_head(context) is not None or greyed(cls, "Choose a cloth first")
+
     def invoke(self, context, event):
         head = _cloth_head(context)
-        if head is None:
-            return refused(self, "Choose a cloth first")
         coll = _cloth_of_head(head)
         found = fileio.find_mesh(coll)[0] if coll is not None else ""
         if found:
@@ -1809,8 +1859,6 @@ class REE_GPUC_OT_import_reference(bpy.types.Operator, ImportHelper):
 
     def execute(self, context):
         head = _cloth_head(context)
-        if head is None:
-            return refused(self, "Choose a cloth first")
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         h = head.ree_gpuc_header

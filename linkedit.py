@@ -58,13 +58,13 @@ def picked(obj, d, scene):
     return idx[np.isin(canon.links(d)[idx, 3], on)]
 
 
-def why_not(obj, d, structure: bool = False) -> str:
+def why_not(obj, structure: bool = False) -> str:
     """Why the links of the Part in Edit Mode cannot be edited ("" when they can); ``structure``: links added or
-    removed."""
-    if structure and not d.get("editable") and not d["attached"]:
+    removed. Asked on every redraw: it does not load the Part."""
+    if structure and not obj[canon.KEY].get("editable") and not canon.attached(obj):
         return f"{obj.name} keeps its file's structure as it is: its links can only take other tails"
-    if len(selected(obj)) != canon.count(d):
-        return f"particles of {obj.name} were added or removed: leave Edit Mode once, then edit its links"
+    if len(bmesh.from_edit_mesh(obj.data).verts) != int(obj[canon.KEY]["count"]):
+        return f"Particles of {obj.name} were added or removed: leave Edit Mode once, then edit its links"
     return ""
 
 
@@ -135,15 +135,10 @@ def _after_undo(*_args) -> None:
 
 # --- editing ----------------------------------------------------------------------------------------------------
 
-def _edit(op, context, structure=False):
-    """(Part, its data, the picked links), after ``begin``; None (reported) when they cannot be edited."""
-    from .ops import refused
+def _edit(context):
+    """(Part, its data, the picked links), after ``begin``."""
     obj = part(context)
     d = canon.load(obj)
-    why = why_not(obj, d, structure)
-    if why:
-        refused(op, why)
-        return None
     begin(obj)
     return obj, d, picked(obj, d, context.scene)
 
@@ -162,10 +157,16 @@ def _redraw(context) -> None:
 
 class _EditOp:
     bl_options = {"REGISTER", "UNDO"}
+    STRUCTURE = False                                 # the operator adds or removes links
 
     @classmethod
     def poll(cls, context):
-        return part(context) is not None
+        from .ops import greyed
+        obj = part(context)
+        if obj is None:
+            return False
+        why = why_not(obj, cls.STRUCTURE)
+        return greyed(cls, why) if why else True
 
 
 class REE_GPUC_OT_link_stiffness(_EditOp, bpy.types.Operator):
@@ -189,10 +190,7 @@ class REE_GPUC_OT_link_stiffness(_EditOp, bpy.types.Operator):
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
-        got = _edit(self, context)
-        if got is None:
-            return {"CANCELLED"}
-        obj, d, idx = got
+        obj, d, idx = _edit(context)
         canon.set_own(obj, idx, np.tile((self.k, self.k2, self.lo, self.hi), (len(idx), 1)))
         finish(obj)
         _redraw(context)
@@ -206,10 +204,7 @@ class REE_GPUC_OT_link_follow(_EditOp, bpy.types.Operator):
     bl_label = "Follow Overall"
 
     def execute(self, context):
-        got = _edit(self, context)
-        if got is None:
-            return {"CANCELLED"}
-        obj, d, idx = got
+        obj, d, idx = _edit(context)
         canon.follow(obj, idx)
         finish(obj)
         _redraw(context)
@@ -225,7 +220,7 @@ class REE_GPUC_OT_link_apply_preset(_EditOp, bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return part(context) is not None and context.scene.ree_gpuc.stiffness_preset != "NONE"
+        return context.scene.ree_gpuc.stiffness_preset != "NONE" and super().poll(context)
 
     def execute(self, context):
         from . import presets
@@ -233,11 +228,8 @@ class REE_GPUC_OT_link_apply_preset(_EditOp, bpy.types.Operator):
         try:
             tails = np.asarray(presets.stiffness_tails(context.scene.ree_gpuc.stiffness_preset), np.float32)
         except (OSError, ValueError, KeyError) as e:
-            return refused(self, f"the stiffness preset cannot be read: {e}")
-        got = _edit(self, context)
-        if got is None:
-            return {"CANCELLED"}
-        obj, d, idx = got
+            return refused(self, f"The stiffness preset cannot be read: {e}")
+        obj, d, idx = _edit(context)
         canon.set_own(obj, idx, tails[canon.links(d)[idx, 3]])
         finish(obj)
         _redraw(context)
@@ -250,12 +242,10 @@ class REE_GPUC_OT_link_remove(_EditOp, bpy.types.Operator):
     while its two particles do"""
     bl_idname = "ree_gpuc.link_remove"
     bl_label = "Remove Links"
+    STRUCTURE = True
 
     def execute(self, context):
-        got = _edit(self, context, structure=True)
-        if got is None:
-            return {"CANCELLED"}
-        obj, d, idx = got
+        obj, d, idx = _edit(context)
         if d["attached"]:                              # off the grid's links, or out of the added ones
             g = canon.recipe(obj)
             drop, adds = canon.link_edits(obj, g)
@@ -277,22 +267,26 @@ class REE_GPUC_OT_link_add(_EditOp, bpy.types.Operator):
     bl_idname = "ree_gpuc.link_add"
     bl_label = "Add Link"
     shape: EnumProperty(name="Shape", items=SHAPE_ITEMS, default="2")
+    STRUCTURE = True
+
+    @classmethod
+    def poll(cls, context):
+        from .ops import greyed
+        if not super().poll(context):
+            return False
+        n = context.active_object.data.total_vert_sel
+        return n == 2 or greyed(cls, f"Select the two particles to link ({n} selected)")
 
     def execute(self, context):
         from .ops import refused
-        got = _edit(self, context, structure=True)
-        if got is None:
-            return {"CANCELLED"}
-        obj, d, _ = got
+        obj, d, _ = _edit(context)
         sel = np.flatnonzero(selected(obj))
-        if len(sel) != 2:
-            return refused(self, f"select the two particles to link ({len(sel)} are selected)")
         shape = int(self.shape)
         a, b = (int(x) for x in sel)
         t = TYPE_OF_SHAPE[shape]
         ln = d["links"]
         if ((np.minimum(ln[:, 0], ln[:, 1]) == a) & (np.maximum(ln[:, 0], ln[:, 1]) == b) & (ln[:, 2] == t)).any():
-            return refused(self, f"particles {a} and {b} have a {props.LINK_SHAPES[shape][1]} link already")
+            return refused(self, f"Particles {a} and {b} have a {props.LINK_SHAPES[shape][1]} link already")
         tail = getattr(obj.ree_gpuc_part, props.LINK_SHAPES[shape][0]).tail()
         if d["attached"]:
             g = canon.recipe(obj)
@@ -324,7 +318,7 @@ class _SavePreset:
             except FileExistsError:
                 name = f"{self.preset_name} {k}"
             except (OSError, ValueError) as e:
-                return refused(self, f"the stiffness preset cannot be saved: {e}")
+                return refused(self, f"The stiffness preset cannot be saved: {e}")
         self.report({"INFO"}, f"Saved the stiffness preset {name}")
         return {"FINISHED"}
 
@@ -400,7 +394,7 @@ class REE_GPUC_OT_stiffness_apply_overall(bpy.types.Operator):
         try:
             tails = presets.stiffness_tails(choice)
         except (OSError, ValueError, KeyError) as e:
-            return refused(self, f"the stiffness preset cannot be read: {e}")
+            return refused(self, f"The stiffness preset cannot be read: {e}")
         obj = _object_part(context)
         p = obj.ree_gpuc_part
         if choice.startswith("BUILTIN:"):

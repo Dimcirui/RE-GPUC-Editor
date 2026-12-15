@@ -278,15 +278,14 @@ class REE_GPUC_OT_save_preset(bpy.types.Operator):
         return context.window_manager.invoke_props_dialog(self)
 
     def execute(self, context):
+        from .ops import refused
         try:
             path = save(context.active_object, context.scene, self.preset_name, self.overwrite)
             context.scene.ree_gpuc_presets.preset = path.stem
         except FileExistsError:
-            self.report({"ERROR"}, "Preset already exists; choose a new name or enable Overwrite existing preset")
-            return {"CANCELLED"}
+            return refused(self, "Preset already exists; choose a new name or enable Overwrite existing preset")
         except (OSError, ValueError, TypeError) as e:
-            self.report({"ERROR"}, f"Could not save preset: {e}")
-            return {"CANCELLED"}
+            return refused(self, f"Could not save preset: {e}")
         self.report({"INFO"}, f"Saved preset: {path.stem}")
         return {"FINISHED"}
 
@@ -299,15 +298,22 @@ class REE_GPUC_OT_apply_preset(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == "OBJECT" and context.scene.ree_gpuc_presets.preset != "NONE"
+        from .ops import greyed
+        s = context.scene.ree_gpuc_presets
+        if context.mode != "OBJECT" or s.preset == "NONE":
+            return False
+        game = context_game(s, context)
+        if not any(kind_of(o) == s.kind and game_of(o, context.scene) == game for o in context.selected_objects):
+            return greyed(cls, "Select an object of the preset's type and game")
+        return True
 
     def execute(self, context):
+        from .ops import refused
         s = context.scene.ree_gpuc_presets
         try:
             count = apply(read(s.kind, context_game(s, context), s.preset), context.selected_objects, context.scene)
         except (OSError, ValueError, TypeError, KeyError) as e:
-            self.report({"ERROR"}, f"Could not apply preset: {e}")
-            return {"CANCELLED"}
+            return refused(self, f"Could not apply preset: {e}")
         self.report({"INFO"}, f"Applied preset to {count} matching objects")
         return {"FINISHED"}
 
@@ -318,14 +324,14 @@ class REE_GPUC_OT_open_preset_folder(bpy.types.Operator):
     bl_label = "Open Preset Folder"
 
     def execute(self, context):
+        from .ops import refused
         try:
             s = context.scene.ree_gpuc_presets
             folder = directory(s.kind, context_game(s, context))
             folder.mkdir(parents=True, exist_ok=True)
             bpy.ops.wm.path_open(filepath=str(folder))
         except (OSError, ValueError, RuntimeError) as e:
-            self.report({"ERROR"}, str(e))
-            return {"CANCELLED"}
+            return refused(self, str(e))
         return {"FINISHED"}
 
 

@@ -225,27 +225,30 @@ class REE_GPUC_OT_weld_parts(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == "OBJECT" and len(_selected_parts(context)) == 2
+        from . import canon, reference
+        from .ops import greyed
+        parts = _selected_parts(context)
+        if context.mode != "OBJECT" or len(parts) != 2:
+            return False
+        coll = reference.cloth_of(parts[0])
+        if coll is None or reference.cloth_of(parts[1]) != coll:
+            return greyed(cls, "Select two Parts of one cloth")
+        if not all(canon.attached(o) for o in parts):
+            return greyed(cls, "Weld Parts welds Parts that follow their bones, at the bones they share")
+        if any({o.ree_gpuc_weld.part_a, o.ree_gpuc_weld.part_b} == set(parts) for o in objects(coll)):
+            return greyed(cls, "The two Parts are welded already")
+        return True
 
     def execute(self, context):
-        from . import canon, fileio
-        coll = next((c for c in bpy.data.collections if props.is_gpuc_collection(c)
-                     and all(o.name in c.all_objects for o in _selected_parts(context))), None)
-        if coll is None:
-            self.report({"ERROR"}, "The two Parts are not of one cloth")
-            return {"CANCELLED"}
-        if not all(canon.attached(o) for o in _selected_parts(context)):
-            self.report({"ERROR"}, "Weld Parts welds Parts that follow their bones, at the bones they share")
-            return {"CANCELLED"}
+        from . import fileio, reference
+        from .ops import refused
+        parts = _selected_parts(context)
+        coll = reference.cloth_of(parts[0])
         order = fileio.by_name(props.parts(coll))
-        later, earlier = sorted(_selected_parts(context), key=order.index, reverse=True)   # links go from the later Part to the earlier
-        if any({o.ree_gpuc_weld.part_a, o.ree_gpuc_weld.part_b} == {later, earlier} for o in objects(coll)):
-            self.report({"ERROR"}, f"{later.name} and {earlier.name} are welded already")
-            return {"CANCELLED"}
+        later, earlier = sorted(parts, key=order.index, reverse=True)   # links go from the later Part to the earlier
         if not shared_pairs(later, earlier):
-            self.report({"ERROR"}, f"{later.name} and {earlier.name} share no bone: a weld joins each bone's "
-                                   f"particle on both")
-            return {"CANCELLED"}
+            return refused(self, f"{later.name} and {earlier.name} share no bone: a weld joins each bone's particle "
+                                 f"on both")
         obj = new(coll, later, earlier)
         self.report({"INFO"}, f"{obj.name}: {len(pairs(obj))} welded particle pairs")
         return {"FINISHED"}
