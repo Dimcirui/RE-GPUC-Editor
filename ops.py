@@ -705,7 +705,7 @@ class REE_GPUC_OT_regenerate_part(bpy.types.Operator):
                                 self.anchor_gap, self.hem_rows,
                                 side_cols=None if self.side_cols == max(side) else self.side_cols,
                                 skin_style=self.skin_style)
-        except generate.GenerateError as e:
+        except (generate.GenerateError, ValueError) as e:
             return refused(self, str(e))
         obj["ree_gpuc_check"] = "ok"
         p = obj.ree_gpuc_part

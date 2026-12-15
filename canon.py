@@ -981,6 +981,21 @@ def upgrade(obj) -> bool:
     return True
 
 
+RESTORED = "Restored"                    # starts a notice that an edit was undone (shown as an error)
+
+
+def _undone(obj, notice: str) -> None:
+    """Note on ``obj`` that its edit was undone, and pop it up once Blender can draw (``restore`` runs in a
+    depsgraph handler)."""
+    obj["ree_gpuc_notice"] = notice
+    name = obj.name
+
+    def tell():
+        from . import errors
+        errors.popup([notice], f"{name}: the edit was undone")
+    bpy.app.timers.register(tell, first_interval=0.0)
+
+
 def restore(obj) -> str:
     """Rebuilds the mesh when its structure differs from the canonical data (object mode), else commits rest
     positions and syncs the values (object and weight paint mode); returns the rebuild reason, or ""."""
@@ -1006,7 +1021,7 @@ def restore(obj) -> str:
                 why = ""
             except ValueError as e:
                 build_mesh(obj)
-                obj["ree_gpuc_notice"] = f"Restored the particle mesh: {e}"
+                _undone(obj, f"{RESTORED} the particle mesh: {e}")
         elif why == SKIN_CHANGED and skin_shown(obj, load(obj)):
             from . import structure
             try:
@@ -1014,10 +1029,10 @@ def restore(obj) -> str:
                 why = ""
             except ValueError as e:
                 build_mesh(obj)
-                obj["ree_gpuc_notice"] = f"Restored the skin weights: {e}"
+                _undone(obj, f"{RESTORED} the skin weights: {e}")
         elif why:
             build_mesh(obj)
-            obj["ree_gpuc_notice"] = f"Restored the particle mesh ({why}); only valid rest-position edits are accepted"
+            _undone(obj, f"{RESTORED} the particle mesh ({why}); only valid rest-position edits are accepted")
         else:
             sync(obj)
     finally:

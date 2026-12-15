@@ -74,6 +74,9 @@
 - **Select Part Bones** — no longer fails with an error when the active Part does not follow its bones; it then selects the Part's skin bones.
 - **Too many skin bones for RE9** — the export says how many bones skin the cloth and that RE9 files take 256, instead of "skin index out of range".
 - **Collision planes and spheres of some game files** — they were read as other data: they now import, and an exported cloth keeps them.
+- **Edit Mode changes a Part cannot take** — they are no longer undone silently: a popup says why, and the Part panel shows it as an error.
+- **Regenerate and Drive Mesh Vertices** — a Part with degenerate faces, or a cloth with too many triangles to drive mesh vertices, gives an error saying what to change instead of a Python traceback.
+- **Problem explanations** — a broken RE4 file, a stiffness preset that cannot be read, a Part without an armature or a missing reference mesh no longer get another problem's explanation and fix.
 
 ## 0.4.1
 

@@ -715,7 +715,7 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
         for key, icon in (("ree_gpuc_check", "ERROR"), ("ree_gpuc_notice", "INFO")):
             text = obj.get(key)
             if text and text != "ok":
-                layout.label(text=text, icon=icon)
+                layout.label(text=text, icon="ERROR" if text.startswith(canon.RESTORED) else icon)
                 if key == "ree_gpuc_check":
                     _fix(layout, text)
         if canon.attached(obj):

@@ -837,6 +837,9 @@ def _drive_vertices(g, head, coll, arm, mesh_coll, mesh_path, notes) -> None:
                           "File or the .gpuc beside it")
     pos, lod_of, lods = mesh_file_vertices(mesh_path)
     ppos, tris = vertex_drive.particles_and_triangles(g)
+    if len(tris) > vertex_drive.MAX_TRIANGLES:
+        raise ExportError(f"the cloth has {len(tris)} triangles, and one that drives mesh vertices can have "
+                          f"{vertex_drive.MAX_TRIANGLES}: lower its Parts' density")
     driven = driven_vertices(head, mesh_path, pos, ppos, tris)
     name = os.path.basename(mesh_path)
     tri, u, v, hh, w = vertex_drive.bind(pos[driven], ppos, tris, h.drive_slots)

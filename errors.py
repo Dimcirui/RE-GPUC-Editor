@@ -16,7 +16,7 @@ TABLE = [
      "Export the mesh with RE Mesh Editor beside where the .gpuc goes (the same name, or the Mesh Collection's), or "
      "give its path in Mesh File. Turn on Force Export to export with the indices taken from the scene's weights."),
     ("MeshNotReadable", "The .mesh cannot be read",
-     [r"RE Mesh Editor is not enabled", r"cannot be read", r"could not import", r"has no skeleton",
+     [r"RE Mesh Editor is not enabled", r"(?<!preset) cannot be read", r"could not import", r"has no skeleton",
       r"weighted-bone table is invalid", r"belong to no submesh"],
      "Reading a .mesh needs RE Mesh Editor, and the file must be one it reads.",
      "Enable RE Mesh Editor in the add-on preferences, and check that the file is the exported .mesh of this "
@@ -41,7 +41,7 @@ TABLE = [
      "Export with the character's own .mesh (Mesh File), or set Vertex Selection to By Distance or Reference "
      "Mesh."),
     ("ReferenceMeshMismatch", "The reference mesh does not match",
-     [r"reference mesh", r"no longer matches"],
+     [r"the reference mesh .* (is of|lacks)", r"no longer matches"],
      "The vertices picked on the reference mesh no longer stand for the exported .mesh's.",
      "Import the reference mesh again from the exported .mesh (GPUC: Driven Vertices), pick the vertices again, "
      "and do not edit its vertices."),
@@ -61,7 +61,7 @@ TABLE = [
      "Skin the Parts to fewer bones: Normalize Skin in the Part panel keeps the heaviest, or split the cloth."),
     ("SkinBoneMissing", "A skin bone is missing",
      [r"skin bone .* is not in the armature", r"skin bones are gone", r"skinning names bone",
-      r"skin names bones the armature lacks", r"bones are gone"],
+      r"skin names bones the armature lacks"],
      "A Part is skinned to a bone the armature does not have (renamed, deleted, or another character's mesh).",
      "Pick the mesh collection the cloth belongs to, rename the bone back, or paint the particles to other bones."),
     ("PartInEditMode", "A Part is in Edit Mode",
@@ -69,12 +69,12 @@ TABLE = [
      "Its edits are taken when it leaves Edit Mode.",
      "Go back to Object Mode, then try again."),
     ("PartOffItsBones", "A Part no longer fits its bones",
-     [r"\(regenerate it\)", r"moved off the rest heads"],
+     [r"\(regenerate it( first)?\)", r"moved off the rest heads"],
      "The bones a Part was made from moved since it was laid out.",
      "Regenerate the Part (Regenerate Particles From Part), or move the bones back."),
     ("ClothIncomplete", "The cloth is incomplete",
      [r"the cloth has no header", r"the cloth has no Parts", r"has no Config of this cloth",
-      r"has no armature", r" has no particles$"],
+      r"the cloth has no armature", r" has no particles$"],
      "A cloth needs its Header on its armature, a Config, and Parts with particles under it.",
      "Create the cloth with Create in General Tools and make its Parts from bones or a mesh, or import a .gpuc."),
     ("OtherGame", "Another game's cloth",
@@ -95,7 +95,7 @@ TABLE = [
      "In the mesh, give the bone weights, or add a vertex to its vertex group at weight 0, and export the mesh "
      "again; then export the cloth."),
     ("RE4Limits", "RE4 keeps its file",
-     [r"^RE4", r": RE4 ", r"RE4 keeps", r"RE4 cannot", r"RE4 has no"],
+     [r"RE4 keeps", r"RE4 cannot", r"RE4 has no"],
      "An imported RE4 cloth keeps what RE4 cannot express: one Part per Group, the fields RE4 files do not have.",
      "Change only what the panels show for RE4, or make a new RE4 cloth from bones."),
     ("RE4WithoutBones", "RE4 cloth imported without its mesh",
@@ -114,7 +114,7 @@ TABLE = [
      "collection.",
      "Import the character's .mesh with RE Mesh Editor, and pick its collection in Mesh Collection."),
     ("NotReadableGpuc", "The .gpuc cannot be taken",
-     [r"Kernel Flags lack", r"particles are not all together", r"can be imported"],
+     [r"Kernel Flags lack", r"particles are not all together", r"can be imported", r"^Cannot read "],
      "The file is no cloth the editor reads: another format, or a layout it does not know.",
      "Check that it is a .gpuc of a supported game (Wilds, RE9, Onimusha, DD2, RE4)."),
     ("NotACloth", "The mesh is no cloth",
@@ -195,14 +195,21 @@ def show(message: str, title: str = "") -> str:
     if found is None:
         return ""
     name, heading, what, fix = found
-    if not bpy.app.background and bpy.context.window_manager is not None:
-        def draw(menu, _context):
-            col = menu.layout.column(align=True)
-            for text in (message, "", what, "", "How to fix:", fix):
-                for line in textwrap.wrap(text, 90) or [""]:
-                    col.label(text=line)
-        try:
-            bpy.context.window_manager.popup_menu(draw, title=f"{title or heading} ({name})", icon="ERROR")
-        except RuntimeError:                           # no window to show it in
-            pass
+    popup([message, "", what, "", "How to fix:", fix], f"{title or heading} ({name})")
     return name
+
+
+def popup(texts, title: str) -> None:
+    """Pop ``texts`` (paragraphs) up with an error icon (not in background Blender, nor without a window)."""
+    if bpy.app.background or bpy.context.window_manager is None:
+        return
+
+    def draw(menu, _context):
+        col = menu.layout.column(align=True)
+        for text in texts:
+            for line in textwrap.wrap(text, 90) or [""]:
+                col.label(text=line)
+    try:
+        bpy.context.window_manager.popup_menu(draw, title=title, icon="ERROR")
+    except RuntimeError:                               # no window to show it in
+        pass

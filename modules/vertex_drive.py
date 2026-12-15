@@ -15,6 +15,7 @@ import numpy as np
 
 EMPTY = (0xFFFF0000, 0)
 MAX_SLOTS = 8
+MAX_TRIANGLES = 0xFFFF      # a slot's triangle index is a u16 and 0xFFFF marks an empty slot
 
 
 def tri_frames(pos, tris):
@@ -111,8 +112,8 @@ def _weights_u8(w):
 def encode(tri, u, v, h, w):
     """Section 24 bytes for (J, S) influences (see the module docstring)."""
     tri = np.asarray(tri, np.int64)
-    if tri.max(initial=-1) >= 0xFFFF:
-        raise ValueError(f"triangle {int(tri.max())} does not fit a vertex-drive slot (at most 65534)")
+    if tri.max(initial=-1) >= MAX_TRIANGLES:
+        raise ValueError(f"triangle {int(tri.max())} does not fit a vertex-drive slot (at most {MAX_TRIANGLES - 1})")
     wq = _weights_u8(np.where(tri >= 0, w, 0.0))
     hu = _round_bits(_half_bits(u), 2)
     hv = _round_bits(_half_bits(v), 3)
