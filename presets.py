@@ -69,12 +69,13 @@ def directory(kind, game):
 
 
 def valid_name(name):
-    name = name.strip()
-    if (not name or name == "NONE" or len(name) > 100 or name.endswith((".", " ")) or ".." in name
-            or re.search(r'[<>:"/\\|?*\x00-\x1f]', name)
-            or name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
-                                               *(f"LPT{i}" for i in range(1, 10))}):
-        raise ValueError("Enter a valid preset name (no path separators or reserved file names)")
+    """``name`` as a file name: characters a file name cannot hold become "_", a reserved name gets one more."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name.strip()).replace("..", "_")[:100].rstrip(". ")
+    if name.split(".")[0].upper() in {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)),
+                                      *(f"LPT{i}" for i in range(1, 10))}:
+        name += "_"
+    if not name or name == "NONE":
+        raise ValueError("Enter a preset name")
     return name
 
 

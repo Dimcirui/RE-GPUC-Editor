@@ -113,17 +113,17 @@ def problems(obj) -> list:
             f"Refit to Mesh moves them with it, Anchor to Mesh keeps them where they are"]
 
 
-def refit(obj) -> int:
+def refit(obj):
     """Move each anchored particle by its mesh's move since it was anchored, then anchor it again; returns how many
-    moved. Raises ``ValueError`` when the anchors no longer hold or the particles cannot move."""
-    why = fit._fittable(obj)
-    if why:
-        raise ValueError(why)
+    moved, None for a Part with no anchors or whose particles cannot move. Raises ``ValueError`` when the anchors
+    no longer hold."""
+    if fit._fittable(obj):
+        return None
     delta, why = moved(obj)
     if why:
         raise ValueError(why)
     if delta is None:
-        raise ValueError("it has no anchors: Anchor to Mesh first")
+        return None
     far = np.linalg.norm(delta, axis=1) > 1e-7
     if far.any():
         co = _world(obj) + delta

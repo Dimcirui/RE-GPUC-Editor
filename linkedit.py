@@ -316,13 +316,16 @@ class _SavePreset:
     def save(self, context, tails):
         from . import presets
         from .ops import refused
-        try:
-            context.scene.ree_gpuc.stiffness_preset = presets.save_stiffness(self.preset_name, tails)
-        except FileExistsError:
-            return refused(self, f"a stiffness preset named {self.preset_name} exists: choose another name")
-        except (OSError, ValueError) as e:
-            return refused(self, f"the stiffness preset cannot be saved: {e}")
-        self.report({"INFO"}, f"Saved the stiffness preset {self.preset_name}")
+        name = self.preset_name
+        for k in range(2, 1000):                         # a name taken: the next free "<name> 2", "<name> 3", ...
+            try:
+                context.scene.ree_gpuc.stiffness_preset = presets.save_stiffness(name, tails)
+                break
+            except FileExistsError:
+                name = f"{self.preset_name} {k}"
+            except (OSError, ValueError) as e:
+                return refused(self, f"the stiffness preset cannot be saved: {e}")
+        self.report({"INFO"}, f"Saved the stiffness preset {name}")
         return {"FINISHED"}
 
 

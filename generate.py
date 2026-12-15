@@ -54,15 +54,14 @@ def chains_from_selected(arm) -> list[list[str]]:
 
 
 def chains_from_parents(arm) -> list[list[str]]:
-    """Each selected bone and every bone below it as a chain, refused unless each has one child at most and no
-    selected bone is below another."""
+    """Each selected bone and every bone below it as a chain, refused unless each has one child at most; a selected
+    bone below another is in that one's chain already."""
     sel = _selected(arm)
     bones = arm.data.bones
     out = []
     for top in sorted(sel):
-        above = [p.name for p in bones[top].parent_recursive if p.name in sel]
-        if above:
-            raise GenerateError(f"{top} is below the selected {above[0]}: select only the first bone of each chain")
+        if any(p.name in sel for p in bones[top].parent_recursive):
+            continue
         chain = [top]
         while bones[chain[-1]].children:
             kids = bones[chain[-1]].children

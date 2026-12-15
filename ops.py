@@ -401,10 +401,8 @@ class REE_GPUC_OT_move_to_group(bpy.types.Operator):
     def execute(self, context):
         from . import reference
         active = context.object
-        moving = [o for o in context.selected_objects if props.is_part(o)] or [active]
-        coll = reference.cloth_of(active)
-        if any(reference.cloth_of(o) != coll for o in moving):
-            return refused(self, "The selected Parts are not of one cloth")
+        coll = reference.cloth_of(active)          # the selected Parts of the active Part's cloth
+        moving = [o for o in context.selected_objects if props.is_part(o) and reference.cloth_of(o) == coll] or [active]
         if self.group == "NEW":
             group = props.new_group(coll, active.ree_gpuc_part.config, active)
         else:
@@ -1522,14 +1520,19 @@ class REE_GPUC_OT_refit_to_mesh(_AnchorOp, bpy.types.Operator):
 
     def execute(self, context):
         from . import anchors
-        total, left = 0, []
-        for obj in self._parts(context):
+        total, left, done = 0, [], 0
+        for obj in self._parts(context):                 # Parts with no anchors, or that cannot move, are passed over
             try:
-                total += anchors.refit(obj)
+                moved = anchors.refit(obj)
             except ValueError as e:
                 left.append(f"{obj.name}: {e}")
                 continue
+            if moved is None:
+                continue
+            total, done = total + moved, done + 1
             obj["ree_gpuc_check"] = "; ".join(generate.check(obj) + anchors.problems(obj)) or "ok"
+        if not done and not left:
+            return refused(self, "No Part is anchored to the mesh: Anchor to Mesh first")
         if left and not total:
             return refused(self, "; ".join(left[:2]))
         self.report({"WARNING"} if left else {"INFO"},
