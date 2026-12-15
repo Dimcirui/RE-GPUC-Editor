@@ -252,6 +252,8 @@ class REE_GPUC_OT_export(bpy.types.Operator, ExportHelper):
         coll = bpy.data.collections.get(self.target_collection)
         if coll is not None and fileio.keeps_structure(coll):
             layout.label(text="Exported with the imported file's structure", icon="INFO")
+            if props.header(coll).ree_gpuc_header.game == fileio.re4.EXT:     # RE4 keeps its file's indices
+                return
             layout.label(text="Joint Indices:")
             layout.prop(self, "joint_indices", text="")
             if self.joint_indices == "MESH":

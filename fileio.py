@@ -345,8 +345,12 @@ def companion_mesh(gpuc_path: str) -> tuple:
                        and os.path.isfile(os.path.join(folder, n)))
     except OSError:
         found = []
-    if len(found) > 1:
-        return "", f"{len(found)} {stem}.mesh files lie beside the .gpuc (paste the exported one into Mesh File)"
+    if len(found) > 1:                                 # the one of the .gpuc's game, when its name says
+        ext = "." + name.rsplit(".", 1)[-1]
+        own = [n for n in found if MESH_GAMES.get(n.rsplit(".", 1)[-1]) == ext]
+        if len(own) != 1:
+            return "", f"{len(found)} {stem}.mesh files lie beside the .gpuc (paste the exported one into Mesh File)"
+        found = own
     return (os.path.join(folder, found[0]), "") if found else ("", f"no {stem}.mesh found beside the .gpuc")
 
 
@@ -398,7 +402,7 @@ def matching_meshes(folder: str, arm) -> list:
 
 FORCE_HINT = "or turn on Force Export to export without one"
 MESH_GAMES = {"241111606": gp.EXT, "250925211": gp.RE9_EXT, "260209350": gp.ONI_EXT,   # a .mesh version's .gpuc
-              "260421070": gp.DD2_EXT}
+              "260421070": gp.DD2_EXT, "221108797": re4.EXT}
 
 
 def mesh_game_problem(found: str, game: str) -> str:
@@ -783,14 +787,16 @@ def reference_driven(head, path: str) -> np.ndarray:
     return np.unique(np.concatenate(driven)) if driven else np.zeros(0, np.int64)
 
 
-def driven_vertices(head, mesh_path, pos, ppos, tris) -> np.ndarray:
+def driven_vertices(head, mesh_path, pos, ppos, tris, notes=None) -> np.ndarray:
     """The .mesh's vertices a cloth drives, by its Vertex Selection: its reference mesh's DRIVE_GROUP, or Drive
-    Distance from the cloth's rest triangles (``ppos``, ``tris``); raises ``ExportError`` when there are none."""
+    Distance from the cloth's rest triangles (``ppos``, ``tris``), also when As Imported has no file's to keep;
+    raises ``ExportError`` when there are none."""
     h = head.ree_gpuc_header
-    if h.drive_selection == "FILE":
-        if DRIVEN_KEY not in head.keys():
-            raise ExportError("Vertex Selection is As Imported, but the cloth was not imported from a file that drives "
-                              "mesh vertices: choose By Distance or Reference Mesh")
+    if h.drive_selection == "FILE" and DRIVEN_KEY not in head.keys():
+        if notes is not None:
+            notes.append(Info(f"No imported file drives vertices: the vertices within Drive Distance "
+                              f"({h.drive_distance * 100:.1f} cm) are driven"))
+    elif h.drive_selection == "FILE":
         driven = np.asarray(head[DRIVEN_KEY], np.int64)
         if len(driven) and driven.max() >= len(pos):
             raise ExportError(f"the imported file drives vertex {int(driven.max())}, and "
@@ -837,7 +843,7 @@ def _drive_vertices(g, head, coll, arm, mesh_coll, mesh_path, notes) -> None:
     if len(tris) > vertex_drive.MAX_TRIANGLES:
         raise ExportError(f"the cloth has {len(tris)} triangles, and one that drives mesh vertices can have "
                           f"{vertex_drive.MAX_TRIANGLES}: lower its Parts' density")
-    driven = driven_vertices(head, mesh_path, pos, ppos, tris)
+    driven = driven_vertices(head, mesh_path, pos, ppos, tris, notes)
     name = os.path.basename(mesh_path)
     tri, u, v, hh, w = vertex_drive.bind(pos[driven], ppos, tris, h.drive_slots)
     ext = gp.ext_of(g.layout)
@@ -971,9 +977,6 @@ def build_bytes(coll, mesh_coll=None, joints: str = "FILE", game: str = "", mesh
     part_objs = by_name(props.parts(coll))
     if not part_objs:
         raise ExportError("the cloth has no Parts")
-    if game == re4.EXT and any(len(b) > 1 for b in props.blocks(part_objs)):
-        raise ExportError("RE4 writes each Part as a part block of its own: put each Part in a Part Group of its "
-                          "own")
     for obj in part_objs:
         if obj.ree_gpuc_part.config not in cfg_objs:
             raise ExportError(f"{obj.name} has no Config of this cloth")
@@ -984,8 +987,6 @@ def build_bytes(coll, mesh_coll=None, joints: str = "FILE", game: str = "", mesh
         if re4.EXT in (own, game):
             if own != game:
                 raise ExportError(f"it keeps a {game_name(own)} file's structure: export it for {game_name(own)}")
-            if joints != "FILE":
-                raise ExportError("RE4 keeps its original skinning and output bindings: use As Imported")
             if head.get("ree_gpuc_re4_mapping") != RE4_MAPPING:
                 raise ExportError("an older version of the add-on imported this RE4 cloth: import the original file "
                                   "again")
@@ -1188,6 +1189,9 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
     # the file's driven joints, at the file's binds
     outputs, moved, dropped, driven, rebound = [], 0, 0, set(), {}
     if source is not None and not vertices and f["vertex"] is None:
+        if from_mesh and not _joint_names_known(head, arm, len(f["joints"])):
+            notes.append(Info(NAMES_UNKNOWN))
+            from_mesh = False
         palette = (_mesh_palette(coll, head, arm, len(f["joints"]), mesh_coll, mesh_file, gpuc_path, notes)
                    if from_mesh else [j["palette"] for j in f["joints"]])
         rebound = moved_joints(coll, arm)
@@ -1236,9 +1240,21 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                      f"{', '.join(bones[b] if 0 <= b < len(bones) else f'#{b}' for b in unskinned[:3])}"
                      f"{', ...' if len(unskinned) > 3 else ''}")
     added = [b for b in added if skinned[b]]
-    if added and source is not None and not from_mesh:
-        raise ExportError(f"its new Parts drive bones its file does not ({', '.join(bones[b] for b in added[:3])}"
-                          f"{', ...' if len(added) > 3 else ''}): export with Joint Indices From Mesh")
+    if added and source is not None and not from_mesh:    # the file's joints indexed by the .mesh too
+        new = f"its new Parts drive bones its file does not ({', '.join(bones[b] for b in added[:3])}" \
+              f"{', ...' if len(added) > 3 else ''})"
+        if not _joint_names_known(head, arm, len(f["joints"])):
+            raise ExportError(f"{new}, and its driven joints' bones were not recorded at import: import it again "
+                              f"with the mesh collection")
+        try:
+            mesh_of = dict(zip([j["palette"] for j in f["joints"]],
+                               _mesh_palette(coll, head, arm, len(f["joints"]), mesh_coll, mesh_file, gpuc_path, notes)))
+        except ExportError as e:
+            raise ExportError(f"{new}, and {e}") from e
+        for o in outputs:
+            o["palette"] = mesh_of[o["palette"]]
+        notes.append(Info("Joint Indices From Mesh: the new Parts drive bones the file does not"))
+        from_mesh = True
     news = 0
     for b in added:
         if bones[b] not in weighted_bones():
@@ -1458,7 +1474,7 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                               "Mesh File or the .gpuc beside it")
         pos, lod_of, _ = mesh_file_vertices(mesh_path)
         tris = [t[:3] for t in gpuc_build._triangles(spec)]
-        driven = driven_vertices(head, mesh_path, pos, spec.positions, tris)
+        driven = driven_vertices(head, mesh_path, pos, spec.positions, tris, notes)
         later = int((lod_of[driven] > 0).sum())
         driven = driven[lod_of[driven] == 0]
         if not len(driven):
@@ -1623,9 +1639,12 @@ def _build_keep(coll, head, cfg_objs, part_objs, from_mesh=False, mesh_coll=None
     _write_capsules(g, coll, arm, notes)
     if game in props.MESH_HASH_GAMES:
         _for_mesh(g, head.ree_gpuc_header, "", notes, keep_file=True)
+    n_joints = struct.unpack_from("<I", g.header, gp.offset_of(game, "joints"))[0]
+    if from_mesh and not _joint_names_known(head, arm, n_joints):
+        notes.append(Info(NAMES_UNKNOWN))
+        from_mesh = False
     if from_mesh:
-        palette = _mesh_palette(coll, head, arm, struct.unpack_from("<I", g.header, gp.offset_of(game, "joints"))[0],
-                                mesh_coll, mesh_file, gpuc_path, notes)
+        palette = _mesh_palette(coll, head, arm, n_joints, mesh_coll, mesh_file, gpuc_path, notes)
         s23 = g.sections[23].data
         for k, x in enumerate(palette):
             struct.pack_into("<I", s23, 4 * k, x)
@@ -1760,6 +1779,14 @@ def _one_batch(outputs, batch_of, notes) -> None:
     if dropped:
         notes.append(f"{dropped} particles left out of driven joints: they were in another batch than the joint's "
                      f"heaviest particle")
+
+
+NAMES_UNKNOWN = "Joint Indices As Imported: the driven joints' bones were not recorded at import (no mesh collection)"
+
+
+def _joint_names_known(head, arm, joints: int) -> bool:
+    """Whether the import recorded the bones of the file's ``joints`` driven joints (``_mesh_palette`` needs them)."""
+    return arm is not None and len(head.get(JOINTS_KEY, ())) == joints
 
 
 def _mesh_palette(coll, head, arm, joints, mesh_coll, mesh_file, gpuc_path, notes) -> list[int]:

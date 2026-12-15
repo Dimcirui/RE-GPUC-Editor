@@ -129,7 +129,7 @@ A cloth is Header > Config > Part Group > Part. A Part Group is one part block o
 * New Part Group (Part Group panel) adds an empty Group with the same settings. An empty Group is not written, so several Groups with other settings can be kept and Parts moved between them to compare.
 * A game file's part made of several pieces of cloth (two sleeves, a kimono's sleeves and body) imports as one Part per piece in one Part Group; with Attach to Bones each piece attaches on its own. A part linked to another part (welded) stays one Part.
 * An imported cloth exports as its file while each file part's Parts stay in a Group of their own; moving Parts between Groups writes the file again.
-* RE4 writes each Part as a block of its own: its Groups hold one Part each.
+* RE4 writes each Part as a block of its own; the Parts of a Group share its settings.
 
 </details>
 
