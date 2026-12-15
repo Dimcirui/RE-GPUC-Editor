@@ -193,8 +193,6 @@ def apply(data, objects, scene):
     if not targets:
         raise ValueError("Select an object matching the preset type and game")
     for obj in targets:
-        if obj.mode != "OBJECT":
-            raise ValueError("Apply presets in Object Mode")
         validate(getattr(obj, GROUPS[kind]), data["values"], fields(kind, game))
     for obj in targets:
         if props.is_part(obj) and canon.has(obj):

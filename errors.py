@@ -25,7 +25,7 @@ TABLE = [
      "Skin the Parts to the cloth's own bones, or list the bones a Part drives (Driven Bones in the Part panel), "
      "and give those bones weights in the mesh."),
     ("TooManySkinBones", "Too many skin bones",
-     [r"bones skin the cloth's particles, and .* take", r"more than 8 skin bones"],
+     [r"bones skin the cloth's particles, and .* take"],
      "The game indexes only so many skin bones in one cloth (RE9 256) or one particle (RE4 8).",
      "Skin the Parts to fewer bones: Normalize Skin in the Part panel keeps the heaviest, or split the cloth."),
     ("SkinBoneMissing", "A skin bone is missing",
@@ -45,7 +45,7 @@ TABLE = [
     ("FileStructureKept", "The file's structure must stay",
      [r"keeps its file's structure as it is", r"keeps a file's structure in a cloth", r"of its file's .* Parts",
       r"are not its file's", r"were edited: import the file", r"not the same structure",
-      r"import it again", r"import the original file again", r"import again"],
+      r"import it again", r"import the original file again"],
      "An imported cloth that cannot be written again from its Parts exports by patching its file, and the file's "
      "Parts and particles must be the ones it holds.",
      "Import the file again as a new cloth, or undo the change."),

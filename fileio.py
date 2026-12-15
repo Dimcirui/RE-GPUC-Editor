@@ -420,8 +420,6 @@ def export_mesh(coll, path: str, mesh_file: str = "", mesh_coll=None) -> tuple:
     collection is named after its file), then the one other .mesh there; each must have the cloth armature's
     skeleton. One named otherwise than the .gpuc gives the .gpuc its name."""
     arm = _cloth_armature(coll)
-    if arm is None:
-        raise ExportError("the cloth has no armature to match a .mesh against")
     bones = [b.name for b in arm.data.bones]
     other = next((o for o in mesh_coll.all_objects if o.type == "ARMATURE"), None) if mesh_coll is not None else None
     if other is not None and other != arm and [b.name for b in other.data.bones] != bones:
@@ -501,12 +499,17 @@ def _mesh_reader():
     return None
 
 
+NO_READER = "RE Mesh Editor is not enabled to read the .mesh"
+NEEDS_MESH = ("Drive Mesh Vertices needs the exported .mesh: export the mesh, then put its path in Mesh File or the "
+              ".gpuc beside it")
+
+
 def mesh_file_bones(path: str) -> tuple:
     """Return (the .mesh's full skeleton, its weighted bones in remap order); raises ``ExportError``. Only the
     header, skeleton and names are read, so a mesh whose streaming half is elsewhere still reads."""
     m = _mesh_reader()
     if m is None:
-        raise ExportError("RE Mesh Editor is not enabled to read it")
+        raise ExportError(NO_READER)
     try:
         number = int(path.rsplit(".", 1)[1])
         version = m.meshFileVersionToNewVersionDict.get(number) or m.getNearestRemapVersion(number)
@@ -542,7 +545,7 @@ def mesh_file_submeshes(path: str) -> list:
     (its streaming half too)."""
     m = _mesh_reader()
     if m is None:
-        raise ExportError("RE Mesh Editor is not enabled to read the .mesh")
+        raise ExportError(NO_READER)
     try:
         parse = importlib.import_module(m.__name__.rsplit(".", 1)[0] + ".re_mesh_parse")
         mesh = m.readREMesh(path)
@@ -837,8 +840,7 @@ def _drive_vertices(g, head, coll, arm, mesh_coll, mesh_path, notes) -> None:
     """Make the built file ``g`` drive the mesh's vertices (``vertex_drive.apply``); raises ``ExportError``."""
     h = head.ree_gpuc_header
     if not mesh_path:
-        raise ExportError("Drive Mesh Vertices needs the exported .mesh: export the mesh, then put its path in Mesh "
-                          "File or the .gpuc beside it")
+        raise ExportError(NEEDS_MESH)
     pos, lod_of, lods = mesh_file_vertices(mesh_path)
     ppos, tris = vertex_drive.particles_and_triangles(g)
     if len(tris) > vertex_drive.MAX_TRIANGLES:
@@ -1042,8 +1044,6 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
         if problems:
             raise ExportError(f"{obj.name}: {problems[0]} (regenerate it)")
     vertices = head.ree_gpuc_header.drive_mode == "VERTICES"       # bound again from the .mesh, a file's too
-    if vertices and ext not in props.VERTEX_DRIVE_GAMES:
-        raise ExportError(f"{game_name(ext)} cloth cannot drive mesh vertices: set Drive to Joints")
     weighted = None
 
     def weighted_bones():                    # the .mesh's weighted bones, read once and only when needed
@@ -1426,8 +1426,6 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                                   f"the mesh's weighted bones: give it weights, or add a vertex to its vertex group "
                                   f"at weight 0, and export the mesh again")
             skin_remap[i, k] = place[bones[b]]
-    if (spec.skin_w > 0).sum(1).max(initial=0) > 8:
-        raise ExportError("a particle has more than 8 skin bones (RE4 takes 8)")
     pvalues = np.column_stack([np.concatenate([np.clip(v["sim_weight"], 0.0, 1.0) if f == "sim_weight" else v[f]
                                                for v in part_vals]) for f in re4.PARTICLE_VALUES])
     part_of = np.concatenate([np.full(len(v["sim_weight"]), k) for k, v in enumerate(part_vals)])
@@ -1471,8 +1469,7 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
     drive = None
     if vertices:
         if not mesh_path:
-            raise ExportError("Drive Mesh Vertices needs the exported .mesh: export the mesh, then put its path in "
-                              "Mesh File or the .gpuc beside it")
+            raise ExportError(NEEDS_MESH)
         pos, lod_of, _ = mesh_file_vertices(mesh_path)
         tris = [t[:3] for t in gpuc_build._triangles(spec)]
         driven = driven_vertices(head, mesh_path, pos, spec.positions, tris, notes)
@@ -1498,6 +1495,10 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
         raise ExportError(str(e)) from e
 
 
+PLANE_LEFT_OUT = "left out (a plane's joint must be a bone, its normal not zero)"
+COLLIDER_LEFT_OUT = "left out (a joint on no bone, or a radius not over 0)"
+
+
 def _re4_colliders(coll, arm, notes, kept: bool = False) -> dict:
     """The cloth's colliders as RE4 sections 11 (planes), 12 (spheres) and 13 (capsules) take them: (joint, second
     joint, payload). A new cloth's joints must be bones; an imported file's (``kept``) are written by name (a
@@ -1520,7 +1521,7 @@ def _re4_colliders(coll, arm, notes, kept: bool = False) -> dict:
         pl = obj.ree_gpuc_plane
         n = np.asarray(pl.normal, float)
         if (not kept and reference.bone_owner(coll, arm, pl.joint) is None) or np.linalg.norm(n) < 1e-9:
-            notes.append(f"{obj.name}: left out (a plane's joint must be a bone, its normal not zero)")
+            notes.append(f"{obj.name}: {PLANE_LEFT_OUT}")
             continue
         if not kept or abs(np.linalg.norm(n) - 1.0) > 1e-6:
             n = n / np.linalg.norm(n)
@@ -1897,12 +1898,13 @@ def _re4_skin_rows(obj, d, remap) -> dict:
     return rows
 
 
+RE4_CHANGED = "its particles or triangles differ from its RE4 file's: import it again"
+
+
 def _build_re4(coll, head, cfg_objs, part_objs):
     arm = next((o.ree_gpuc_part.armature for o in part_objs if o.ree_gpuc_part.armature), None)
     notes = (["The armature is posed, but an RE4 file keeps its rest positions. Put the armature in its rest pose "
               "to match a mesh exported now"] if posed_armature(arm) else [])
-    if head.get("ree_gpuc_re4_mapping") != RE4_MAPPING:
-        raise ExportError("an older version of the add-on imported this RE4 cloth: import the original file again")
     raw = stored_file(coll)
     source = re4.File(raw)
     f = source.geometry()
@@ -1930,13 +1932,13 @@ def _build_re4(coll, head, cfg_objs, part_objs):
         ignored = {f + "_range" for f in canon.FIELD_NAMES[1:]} | {"link_preset", "vertical", "ring", "shear", "bend"}
         part_changes[i] = _re4_changes(obj, obj.ree_gpuc_part, re4.PART, ignored)
         if not canon.locked(obj) or canon.mismatch(obj):
-            raise ExportError(f"{obj.name}: RE4 particle structure changed; import again")
+            raise ExportError(f"{obj.name}: {RE4_CHANGED}")
         sel = np.where(f["part_of"] == i)[0]
         d = canon.load(obj)
         tris = f["tris"][(f["part_of"][f["tris"]] == i).all(axis=1)] - int(sel[0])
         if (canon.count(d) != len(sel) or not np.array_equal(d["co"], at[sel])
                 or not np.array_equal(d["tris"], tris)):
-            raise ExportError(f"{obj.name}: RE4 particle positions or triangles changed; import again")
+            raise ExportError(f"{obj.name}: {RE4_CHANGED}")
         values = canon.values(obj, d)
         for name, value in values.items():
             original = f["values"][name][sel] if name in f["values"] else np.full(len(sel), canon.DEFAULTS[name],
@@ -2007,7 +2009,7 @@ def shape_records(coll, arm, notes) -> tuple:
             continue
         h = _joint_hash(coll, arm, c.joint_a, c.hash_a)
         if h is None or c.radius_a <= 0:
-            notes.append(f"{root.name}: left out (a joint on no bone, or a radius not over 0)")
+            notes.append(f"{root.name}: {COLLIDER_LEFT_OUT}")
             continue
         spheres += struct.pack("<II8x3ff", h, root.get(PAIR_KEY, NO_JOINT) & 0xFFFFFFFF, *c.offset_a, c.radius_a)
     for obj in by_name(o for o in collision.planes(bpy.context.scene) if o.name in coll.all_objects):
@@ -2015,7 +2017,7 @@ def shape_records(coll, arm, notes) -> tuple:
         n = np.asarray(pl.normal, float)
         h = _joint_hash(coll, arm, pl.joint, pl.joint_hash)
         if h is None or np.linalg.norm(n) < 1e-9:
-            notes.append(f"{obj.name}: left out (a plane's joint must be a bone, its normal not zero)")
+            notes.append(f"{obj.name}: {PLANE_LEFT_OUT}")
             continue
         if abs(np.linalg.norm(n) - 1.0) > 1e-6:          # a unit normal is written as it is
             n = n / np.linalg.norm(n)
@@ -2044,7 +2046,7 @@ def capsule_records(coll, arm, notes) -> list:
             else:
                 hashes.append(None)
         if None in hashes or c.radius_a <= 0 or c.radius_b <= 0:
-            notes.append(f"{root.name}: left out (a joint on no bone, or a radius not over 0)")
+            notes.append(f"{root.name}: {COLLIDER_LEFT_OUT}")
             continue
         out.append((*hashes, tuple(c.offset_a), c.radius_a, tuple(c.offset_b), c.radius_b))
     return out

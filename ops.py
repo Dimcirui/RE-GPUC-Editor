@@ -23,6 +23,9 @@ def refused(op, message: str) -> set:
     return {"CANCELLED"}
 
 
+MESH_CHANGED = "The particle mesh was changed. Leave Edit Mode to restore it first"
+
+
 def greyed(cls, why: str) -> bool:
     """A ``poll`` result that greys out the operator's button, ``why`` in its tooltip."""
     cls.poll_message_set(why)
@@ -152,7 +155,6 @@ class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
         attach = mode == "NEW" and self.attach_bones
         if attach and mesh is None:
             attach = False
-            self.report({"INFO"}, "No mesh collection: no Part attached to bones (that needs the mesh's bones)")
         done = []
         for path in paths:
             name = os.path.basename(path)
@@ -701,12 +703,6 @@ class REE_GPUC_OT_regenerate_part(bpy.types.Operator):
 
     def execute(self, context):
         obj = context.active_object
-        if not props.is_part(obj):
-            self.report({"ERROR"}, "No part to regenerate")
-            return {"CANCELLED"}
-        if obj.mode != "OBJECT":
-            self.report({"ERROR"}, f"{obj.name} is in Edit Mode. Return to Object Mode first")
-            return {"CANCELLED"}
         try:
             side = canon.recipe(obj)["side_cols"] if canon.attached(obj) else [0, 0]
             generate.regenerate(obj, self.closed == "CLOSED", self.sub_rows, self.sub_cols, self.anchor_rows,
@@ -1192,7 +1188,7 @@ class REE_GPUC_OT_reset_rest_offsets(bpy.types.Operator):
                 bm = bmesh.from_edit_mesh(obj.data)
                 layer = bm.verts.layers.int.get(canon.PARTICLE_ID)
                 if layer is None or len(bm.verts) != canon.count(d):
-                    return refused(self, "The particle mesh was changed. Leave Edit Mode to restore it first")
+                    return refused(self, MESH_CHANGED)
                 for v in bm.verts:
                     if self.selected_only and not v.select:
                         continue
@@ -1251,7 +1247,7 @@ class REE_GPUC_OT_part_shape(bpy.types.Operator):
             bm = bmesh.from_edit_mesh(obj.data)
             layer = bm.verts.layers.int.get(canon.PARTICLE_ID)
             if layer is None or len(bm.verts) != len(sh) or len(bm.faces) != len(sh.faces):
-                return refused(self, "The particle mesh was changed. Leave Edit Mode to restore it first")
+                return refused(self, MESH_CHANGED)
             if self.action == "SLIT":
                 picked = {divmod(int(sh.point[v[layer]]), d["cols"]) for v in bm.verts if v.select}
                 cols = {c for _, c in picked}
@@ -1751,10 +1747,7 @@ class REE_GPUC_OT_simulate(bpy.types.Operator):
         if sim.running():
             sim.stop()
         else:
-            try:
-                sim.start(context.scene)
-            except ValueError as e:
-                return refused(self, str(e))
+            sim.start(context.scene)
         for area in context.screen.areas:
             area.tag_redraw()
         return {"FINISHED"}
