@@ -297,9 +297,15 @@ def _posed_co(d, arm) -> np.ndarray:
     return draw.posed(d, arm.evaluated_get(bpy.context.evaluated_depsgraph_get()))
 
 
-def _skin_row(full, geo, i) -> tuple:
-    """Particle ``i``'s 8 skin slots (bone indices ``full[node]``, 255ths) as the builder takes them."""
+def _skin_row(full, geo, i, merge=False) -> tuple:
+    """Particle ``i``'s 8 skin slots (bone indices ``full[node]``, 255ths) as the builder takes them. ``merge``:
+    nodes on one bone share its slot (a bone handed its skin to another); else every node keeps its slot."""
     row = [(full[j], int(u)) for j, u in zip(geo["idx"][i], geo["u8"][i]) if u > 0 or not geo["compact"]]
+    if merge:
+        one = {}
+        for b, u in row:
+            one[b] = one.get(b, 0) + u
+        row = list(one.items())
     return [b for b, _ in row] + [row[0][0]] * (8 - len(row)), [u for _, u in row] + [0] * (8 - len(row))
 
 
@@ -1056,6 +1062,22 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
             raise ExportError(f"skin bone {name} is not in the armature")
         return bones.index(name)
 
+    handed = {}                              # RE4: a bone without weights -> the ancestor its skin goes to
+
+    def skin_bone(b):
+        """RE4 references bones only through the mesh's weighted bones, so a skin bone without weights (a chain's
+        end, say) hands its skin to its nearest weighted ancestor and is left undriven: its particles then drive
+        that ancestor's joint. A bone with no weighted ancestor stays, for the export to refuse."""
+        if not is_re4 or arm is None or not 0 <= b < len(bones):
+            return b
+        if b not in handed:
+            weighted = set(weighted_bones())
+            bone = arm.data.bones[bones[b]]
+            while bone is not None and bone.name not in weighted:
+                bone = bone.parent
+            handed[b] = b if bone is None else bones.index(bone.name)
+        return handed[b]
+
     slots = 8 if is_re4 else gpuc.skin_slots(layout)
     file_start = {o: int(np.argmax(f_part == int(o[canon.FILE_KEY]))) for o in file_objs}   # its file part's run
     # block by block (``props.blocks``): the blocks holding the file's runs in its order, then the others; in a
@@ -1094,9 +1116,11 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
         for face, uv in zip(geo["faces"], geo["uv"]):
             faces.append(tuple(base + i for i in face))
             uvs.append(uv)
-        idx = [full(b) for b in d["nodes"]]
+        own = [full(b) for b in d["nodes"]]
+        idx = [b if name.startswith("#") else skin_bone(b) for name, b in zip(d["nodes"], own)]
+        merge = idx != own                            # a bone handed its skin over: one slot per bone
         for i in range(n):
-            row_b, row_w = _skin_row(idx, geo, i)
+            row_b, row_w = _skin_row(idx, geo, i, merge)
             if sum(1 for x in row_w if x) > slots:          # a game of fewer skin bones: the heaviest, again to 1
                 keep = sorted((x, b) for b, x in zip(row_b, row_w) if x)[::-1][:slots]
                 q = np.floor(np.array([x for x, _ in keep]) / sum(x for x, _ in keep) * 255 + 0.5).astype(int)
@@ -1106,9 +1130,16 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                 cut += 1
             skin_bones.append(row_b)
             skin_w.append(row_w)
+            share = collections.Counter() if merge else None
             for j, x in zip(geo["idx"][i], geo["share"][i]):
-                if x > 0:
+                if x <= 0:
+                    continue
+                if merge:
+                    share[idx[j]] += float(x)
+                else:
                     skinned[idx[j]].append((base + i, float(x)))
+            for b, x in (share or {}).items():
+                skinned[b].append((base + i, x))
         bend.append(np.full(n, geo["bend"]))
         long.append(np.full(n, geo["long"]))
         for (a, b, t, _), tail in zip(canon.links(d), canon.link_tails(obj, d)):
@@ -1142,6 +1173,12 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                              f"({', '.join(shared[:3])}{', ...' if len(shared) > 3 else ''}) and it is not welded to "
                              f"it: their joints follow both Parts")
         base += n
+    handed = {b: up for b, up in handed.items() if up != b}
+    if handed:
+        moved_skin = [f"{bones[b]} → {bones[up]}" for b, up in handed.items()]
+        notes.append(Info(f"{len(handed)} skin bones have no weights in the mesh, so their particles skin to the "
+                          f"weighted bone above them and they are not driven: {', '.join(moved_skin[:3])}"
+                          f"{', ...' if len(moved_skin) > 3 else ''}"))
     if cut:
         notes.append(f"{cut} particles skinned to more bones than {game_name(ext)} takes ({slots}): the lightest "
                      f"left out")
@@ -1193,7 +1230,7 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
             moved += 1
     # the other Parts' driven bones, at their rest pose
     added = sorted(b for b in driving if b not in driven)
-    unskinned = [b for b in added if not skinned[b]]
+    unskinned = [b for b in added if not skinned[b] and b not in handed]   # a handed bone has its own note
     if unskinned:
         notes.append(f"{len(unskinned)} listed bones skin no particle and are not driven: "
                      f"{', '.join(bones[b] if 0 <= b < len(bones) else f'#{b}' for b in unskinned[:3])}"
@@ -1205,7 +1242,8 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
     news = 0
     for b in added:
         if bones[b] not in weighted_bones():
-            notes.append(f"{bones[b]} has no weights in the mesh: it is not driven")
+            if b not in handed:                  # a handed bone's note says it is not driven
+                notes.append(f"{bones[b]} has no weights in the mesh: it is not driven")
             continue
         # As in game files: each joint is driven by every particle skinned to its bone (any Part), by that skin
         # share; the heaviest MIN_SLOTS are kept (ties: lower particles), in descending particle order.
@@ -1372,8 +1410,8 @@ def _build_generated_re4(coll, head, arm, cfg_objs, part_objs, part_vals, spec, 
                 skin_remap[i, k] = b
                 continue
             if bones[b] not in place:
-                raise ExportError(f"{bones[b]} skins particles but has no weights in the mesh: RE4 skins the cloth "
-                                  f"by the mesh's weighted bones")
+                raise ExportError(f"{bones[b]} skins particles, and neither it nor a bone above it has weights in "
+                                  f"the mesh: RE4 skins the cloth by the mesh's weighted bones")
             skin_remap[i, k] = place[bones[b]]
     if (spec.skin_w > 0).sum(1).max(initial=0) > 8:
         raise ExportError("a particle has more than 8 skin bones (RE4 takes 8)")
