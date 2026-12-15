@@ -98,11 +98,14 @@ def moved(obj) -> tuple:
     return delta, ""
 
 
+AGAIN = "Anchor to Mesh anchors them again, or Fit to Mesh moves them from another copy"
+
+
 def problems(obj) -> list:
     """What the anchors say of the Part: the mesh moved under its particles, or the anchors no longer hold."""
     delta, why = moved(obj)
     if why:
-        return [f"{why}: Anchor to Mesh anchors them again, or Fit to Mesh moves them from another copy"]
+        return [f"{why}: {AGAIN}"]
     if delta is None:
         return []
     far = np.linalg.norm(delta, axis=1)
@@ -121,7 +124,7 @@ def refit(obj):
         return None
     delta, why = moved(obj)
     if why:
-        raise ValueError(why)
+        raise ValueError(f"{why}: {AGAIN}")
     if delta is None:
         return None
     far = np.linalg.norm(delta, axis=1) > 1e-7

@@ -27,7 +27,7 @@
 - **Part Groups** — each part block is a Part Group holding its settings, with one or more Parts in it; Parts move between Groups, and empty Groups are kept but not written.
 - **Parts of several pieces** — a game file's part made of several pieces of cloth imports as one Part per piece in one Part Group, and each piece attaches to its bones on its own.
 - **Stiffness presets** — the four link shapes' stiffness saved and applied to a Part's overall stiffness or to selected links; the built-in ones are listed with them.
-- **Named problems** — a failed export, import or tool names its problem and shows what it means and how to fix it; the Part panel shows the fix under a Part's problem. General Tools groups its tools under Parts and Mesh.
+- **Named problems** — a failed export, import or tool whose message needs more explanation names its problem and shows what it means and how to fix it; other messages say how to fix them themselves; the Part panel shows the fix under a Part's problem. General Tools groups its tools under Parts and Mesh.
 - **Anchors** — particles remember where they sit on the mesh; Check and the export say when the mesh moved under them, and Refit to Mesh moves them with it.
 - **Editing files that drive mesh vertices** — their Parts can be edited, follow their bones and fit to a mesh; written again from the Parts, the vertices are bound again from the exported `.mesh`. Drive can also be changed on an imported cloth.
 - **Non-manifold Parts** — an edge may have more than two faces (a flap on a sheet), and game files whose quads fold over one diagonal (Onimusha's capes) can be edited.

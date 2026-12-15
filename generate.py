@@ -344,7 +344,7 @@ def check(obj) -> list[str]:
         if n and not problems:
             why = fit._fittable(obj)
             problems.append(f"{n} skin bones moved since its particles were placed (up to {far * 100:.2f} cm): "
-                            + (f"they cannot follow them, as {why}" if why else "Follow Bones moves them along"))
+                            + (f"they cannot follow them, as {why}: move the bones back" if why else "Follow Bones moves them along"))
         return problems
     d = canon.recipe(obj)
     arm = obj.ree_gpuc_part.armature

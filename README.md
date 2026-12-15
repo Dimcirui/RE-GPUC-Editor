@@ -180,7 +180,7 @@ The GPUC: Presets panel saves Header, Config and Part values as JSON presets, an
 
 ### When something fails
 
-A failed export, import or tool names its problem in the report, for example `[NoMatchingMesh]`, and shows a window that says what it means and how to fix it. A Part's problem in Check is shown in the Part panel with the first step of its fix.
+A failed export, import or tool whose message needs more explanation names its problem in the report, for example `[NothingDriven]`, and shows a window that says what it means and how to fix it. A Part's problem in Check is shown in the Part panel with the first step of its fix.
 
 ## License and use
 

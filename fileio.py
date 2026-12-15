@@ -437,7 +437,7 @@ def export_mesh(coll, path: str, mesh_file: str = "", mesh_coll=None) -> tuple:
     if mesh_file or reference_mesh_file(coll):
         found, why = find_mesh(coll, mesh_file, path, last=False)
         if not found:
-            raise ExportError(f"{why}: {FORCE_HINT}")
+            raise ExportError(f"{why}: export the mesh and put its path in Mesh File, {FORCE_HINT}")
         ok, err = fits(found)
         if not ok:
             err = err or f"its skeleton is not {arm.name}'s"
@@ -668,7 +668,8 @@ def check_reference(coll, path: str) -> list:
     still that file vertex for vertex; raises ``ExportError`` otherwise."""
     name = os.path.basename(path)
     if os.path.normcase(bpy.path.abspath(coll[REFERENCE_KEY])) != os.path.normcase(bpy.path.abspath(path)):
-        raise ExportError(f"the reference mesh {coll.name} is of {os.path.basename(coll[REFERENCE_KEY])}, not {name}")
+        raise ExportError(f"the reference mesh {coll.name} is of {os.path.basename(coll[REFERENCE_KEY])}, not {name}: "
+                          f"import the reference again from {name}")
     objs = {int(o[SUBMESH_KEY][1]): o for o in reference_objects(coll)}
     out = []
     for li, g, k, off, v in mesh_file_submeshes(path):
@@ -981,7 +982,7 @@ def build_bytes(coll, mesh_coll=None, joints: str = "FILE", game: str = "", mesh
         if obj.ree_gpuc_part.config not in cfg_objs:
             raise ExportError(f"{obj.name} has no Config of this cloth")
         if obj.mode != "OBJECT":
-            raise ExportError(f"{obj.name} is in {obj.mode.lower().replace('_', ' ')} mode")
+            raise ExportError(f"{obj.name} is in {obj.mode.lower().replace('_', ' ')} mode: return to Object Mode first")
     if keeps_structure(coll):
         own = gp.ext_of(gpuc.Gpuc(stored_file(coll)).layout)
         if re4.EXT in (own, game):
@@ -3373,7 +3374,8 @@ def update_existing(path: str, coll, mesh_coll=None) -> list:
     raw = read_file(path)
     game, mine_game = gp.ext_of(gpuc.Gpuc(raw).layout), props.header(coll).ree_gpuc_header.game
     if game != mine_game:
-        raise ImportProblem(f"a {game_name(game)} file onto a {game_name(mine_game)} cloth")
+        raise ImportProblem(f"a {game_name(game)} file onto a {game_name(mine_game)} cloth: import the file as a new "
+                            f"collection")
     arm = mesh_armature(mesh_coll) if mesh_coll is not None else generate._armature(coll)
     if (arm is None or arm.type != "ARMATURE") and not keeps_structure(coll):
         raise ImportProblem("pick the mesh collection (the cloth has no armature)")
