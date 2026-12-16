@@ -4,6 +4,7 @@
 
 ### New
 - **RE4 chain ends without weights** — an RE4 cloth now exports when the last bones of a chain have no weights in the mesh; their particles follow the bone above.
+- **By Cloth Bones** — a Vertex Selection for Drive Mesh Vertices: the cloth drives the vertices weighted to its own bones, so a leg under a skirt no longer moves with it. The default for a new cloth skinned to such bones.
 
 ### Changed
 - **Driven Bones** — Skin Bones no longer drives the body's bones (spine, limbs, neck), so a Part from Mesh works without listing its bones.

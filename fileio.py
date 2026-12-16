@@ -539,10 +539,19 @@ def mesh_file_bones(path: str) -> tuple:
     return names, [names[i] for i in remap]
 
 
-def mesh_file_submeshes(path: str) -> list:
-    """Return the .mesh's submeshes as (LOD, group, submesh number, first vertex in its vertex buffer, vertices (n, 3)
-    in game space), every LOD, a reused submesh once; raises ``ExportError``. Reads the whole mesh with RE Mesh Editor
-    (its streaming half too)."""
+_parsed = {}       # the last .mesh parsed: (path, its size and time) -> RE Mesh Editor's ParsedREMesh
+
+
+def _parse_mesh(path: str):
+    """The whole .mesh read by RE Mesh Editor (every LOD, its streaming half too), the last one kept so that one
+    export reads it once; raises ``ExportError``."""
+    try:
+        st = os.stat(path)
+    except OSError as e:
+        raise ExportError(f"{os.path.basename(path)} cannot be read ({e})") from e
+    key = (os.path.abspath(path), st.st_size, st.st_mtime_ns)
+    if key in _parsed:
+        return _parsed[key]
     m = _mesh_reader()
     if m is None:
         raise ExportError(NO_READER)
@@ -554,15 +563,47 @@ def mesh_file_submeshes(path: str) -> list:
                                   "importBlendShapes": False})
     except Exception as e:
         raise ExportError(f"{os.path.basename(path)} cannot be read ({e})") from e
-    out, seen = [], set()
+    _parsed.clear()
+    _parsed[key] = parsed
+    return parsed
+
+
+def _submeshes(parsed):
+    """Each submesh of every LOD once (a reused one left out): (LOD, its group, the submesh)."""
+    seen = set()
     for li, lod in enumerate(parsed.mainMeshLODList):
         for group in lod.visconGroupList:
             for sub in group.subMeshList:
                 if sub.isReusedMesh or int(sub.meshVertexOffset) in seen:
                     continue
                 seen.add(int(sub.meshVertexOffset))
-                out.append((li, int(group.visconGroupNum), int(sub.subMeshIndex), int(sub.meshVertexOffset),
-                            np.asarray(sub.vertexPosList, float).reshape(-1, 3)))
+                yield li, group, sub
+
+
+def mesh_file_submeshes(path: str) -> list:
+    """Return the .mesh's submeshes as (LOD, group, submesh number, first vertex in its vertex buffer, vertices (n, 3)
+    in game space), every LOD, a reused submesh once; raises ``ExportError``."""
+    return [(li, int(group.visconGroupNum), int(sub.subMeshIndex), int(sub.meshVertexOffset),
+             np.asarray(sub.vertexPosList, float).reshape(-1, 3)) for li, group, sub in _submeshes(_parse_mesh(path))]
+
+
+def mesh_file_weighted_to(path: str, names) -> np.ndarray:
+    """For each vertex of the .mesh, in its vertex-buffer order, whether it has a weight on one of the bones
+    ``names``; raises ``ExportError``."""
+    parsed = _parse_mesh(path)
+    weighted = list(getattr(parsed.skeleton, "weightedBones", None) or [])
+    wanted = np.array([n in set(names) for n in weighted] + [False], bool)        # the last: an index out of range
+    subs = [(int(sub.meshVertexOffset), np.asarray(sub.vertexPosList, float).reshape(-1, 3).shape[0], sub)
+            for *_, sub in _submeshes(parsed)]
+    out = np.zeros(max((off + n for off, n, _ in subs), default=0), bool)
+    for off, _, sub in subs:
+        for idx, w in ((sub.weightIndicesList, sub.weightList), (sub.extraWeightIndicesList, sub.extraWeightList)):
+            if idx is None or not len(idx):
+                continue
+            idx = np.asarray(idx, np.int64).reshape(len(idx), -1)
+            w = np.asarray(w, float).reshape(len(w), -1)
+            idx = np.where((idx >= 0) & (idx < len(weighted)), idx, len(weighted))
+            out[off:off + len(idx)] |= (wanted[idx] & (w > 0)).any(axis=1)
     return out
 
 
@@ -812,11 +853,53 @@ def driven_vertices(head, mesh_path, pos, ppos, tris, notes=None) -> np.ndarray:
             raise ExportError(f"{DRIVE_GROUP} on {h.drive_reference.name} holds no vertex: pick the driven vertices "
                               f"in Edit Mode")
         return driven
+    if h.drive_selection == "BONES":
+        return _driven_by_bones(head, mesh_path, pos, ppos, tris, notes)
     near = vertex_drive.distances(pos, vertex_drive.tri_frames(ppos, tris)).min(1)
     driven = np.flatnonzero(near < h.drive_distance)
     if not len(driven):
         raise ExportError(f"no vertex of {os.path.basename(mesh_path)} lies within {h.drive_distance * 100:.1f} cm "
                           f"of the cloth: raise Drive Distance, or pick the vertices on a reference mesh")
+    return driven
+
+
+def _driven_by_bones(head, mesh_path, pos, ppos, tris, notes) -> np.ndarray:
+    """Vertex Selection By Cloth Bones: the .mesh's vertices weighted to the cloth's bones (``canon.cloth_bones``),
+    within Drive Distance when Limit by Distance is on. Driven vertices farther from the cloth than its median edge
+    are noted, by submesh: a stray weight on a cloth bone shows so."""
+    h = head.ree_gpuc_header
+    name = os.path.basename(mesh_path)
+    coll = reference.cloth_of(head)
+    bones = canon.cloth_bones(props.parts(coll)) if coll is not None else []
+    if not bones:
+        raise ExportError("the cloth's particles are skinned to the body's bones alone, so no vertex is the cloth's: "
+                          "choose By Distance or Reference Mesh for Vertex Selection")
+    mine = mesh_file_weighted_to(mesh_path, bones)
+    if len(mine) != len(pos):
+        raise ExportError(f"{name}'s weights cover {len(mine)} vertices, its submeshes {len(pos)}")
+    driven = np.flatnonzero(mine)
+    if not len(driven):
+        raise ExportError(f"no vertex of {name} is weighted to the cloth's bones ({', '.join(bones[:3])}"
+                          f"{', ...' if len(bones) > 3 else ''}): choose By Distance or Reference Mesh")
+    near = vertex_drive.distances(pos[driven], vertex_drive.tri_frames(ppos, tris)).min(1)
+    if h.drive_limit:
+        driven, near = driven[near < h.drive_distance], near[near < h.drive_distance]
+        if not len(driven):
+            raise ExportError(f"no vertex of {name} weighted to the cloth's bones lies within "
+                              f"{h.drive_distance * 100:.1f} cm of the cloth: raise Drive Distance, or turn off "
+                              f"Limit by Distance")
+    t = np.asarray(tris, np.int64).reshape(-1, 3)
+    edge = float(np.median(np.linalg.norm(ppos[t] - ppos[np.roll(t, 1, axis=1)], axis=2))) if len(t) else 0.0
+    far = driven[near > edge] if edge > 0 else driven[:0]
+    if len(far) and notes is not None:
+        where = collections.Counter()
+        for li, group, k, off, v in mesh_file_submeshes(mesh_path):
+            n = int(((far >= off) & (far < off + len(v))).sum())
+            if n:
+                where[f"LOD{li} group {group}"] += n
+        notes.append(f"{len(far)} driven vertices lie over {edge * 100:.1f} cm from the cloth "
+                     f"({', '.join(f'{w} {n}' for w, n in where.most_common(3))}): if they are not the cloth's, "
+                     f"take their weights off its bones or turn on Limit by Distance")
     return driven
 
 

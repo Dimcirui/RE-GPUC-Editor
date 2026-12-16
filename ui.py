@@ -402,6 +402,11 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
             col.prop(h, "drive_selection")
             if h.drive_selection == "DISTANCE":
                 col.prop(h, "drive_distance")
+            elif h.drive_selection == "BONES":
+                col.prop(h, "drive_limit")
+                sub = col.column()
+                sub.active = h.drive_limit
+                sub.prop(h, "drive_distance")
             elif h.drive_selection == "REFERENCE":
                 col.prop(h, "drive_reference")
                 col.operator("ree_gpuc.import_reference",

@@ -776,6 +776,16 @@ def driven_names(obj, d) -> list:
     return [b for b in skin_bones(d) if b not in body]
 
 
+def cloth_bones(part_objs) -> list:
+    """The bones the Parts' particles are skinned to, the body's left out."""
+    body = body_bones()
+    found = {}
+    for obj in part_objs:
+        if has(obj):
+            found.update(dict.fromkeys(b for b in skin_bones(load(obj)) if b not in body))
+    return list(found)
+
+
 def skin_armature(obj):
     """The armature a Part's skin groups deform by (``SKIN_MODIFIER``), None without one."""
     arm = obj.ree_gpuc_part.armature

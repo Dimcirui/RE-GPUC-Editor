@@ -76,6 +76,9 @@ DRIVE_MODES = [
      ".mesh, so export the mesh first and the .gpuc again after each mesh export"),
 ]
 VERTEX_SELECTIONS = [
+    ("BONES", "By Cloth Bones", "The vertices of the exported .mesh weighted to a bone the cloth's particles are "
+                                "skinned to, the body's bones left out: vertices weighted only to the body stay on "
+                                "it however near the cloth"),
     ("DISTANCE", "By Distance", "The vertices of the exported .mesh within Drive Distance of the cloth"),
     ("REFERENCE", "Reference Mesh", "The vertices picked on the reference mesh (the exported .mesh imported as it "
                                     "is), in its GPUC_Drive vertex group"),
@@ -95,6 +98,18 @@ CLSP_COLLECTION_TYPE = "RE_CLSP_COLLECTION"        # the RE Chain Editor's impor
 
 
 def _redraw_any(self, context):
+    _redraw(self, context)
+
+
+def _drive_mode(self, context):
+    """Drive Mesh Vertices on a cloth made here picks its vertices By Cloth Bones when its particles skin to bones
+    other than the body's."""
+    head = self.id_data
+    if self.drive_mode == "VERTICES" and self.drive_selection == "DISTANCE" and "ree_gpuc_raw" not in head.keys():
+        from . import canon, reference
+        coll = reference.cloth_of(head)
+        if coll is not None and canon.cloth_bones(parts(coll)):
+            self.drive_selection = "BONES"
     _redraw(self, context)
 
 
@@ -127,7 +142,7 @@ REE_GPUC_Header = type("REE_GPUC_Header", (bpy.types.PropertyGroup,), {
                         "(Character/ch/ch02/0200/45/00/ch0200_45_00.mesh). The export writes its hash into the "
                         "header (Unkn Param 0 and 12); the game takes the cloth for that mesh only. Blank: a new "
                         "cloth takes the path of the exported .mesh, an imported one keeps its file's hash"),
-        "drive_mode": EnumProperty(name="Drive", items=DRIVE_MODES, default="JOINTS", update=_redraw_any,
+        "drive_mode": EnumProperty(name="Drive", items=DRIVE_MODES, default="JOINTS", update=_drive_mode,
                                    description="What the cloth moves in game"),
         # export settings of a cloth that drives mesh vertices (written to no file: how the export picks and binds)
         "drive_selection": EnumProperty(
@@ -140,6 +155,10 @@ REE_GPUC_Header = type("REE_GPUC_Header", (bpy.types.PropertyGroup,), {
         "drive_distance": FloatProperty(
             name="Drive Distance", default=0.02, min=0.0, soft_max=0.1, precision=3, unit="LENGTH",
             description="Mesh vertices closer than this to the cloth's rest surface are driven"),
+        "drive_limit": BoolProperty(
+            name="Limit by Distance", default=False, update=_redraw_any,
+            description="Drive only the vertices within Drive Distance of the cloth's rest surface. Leaves out "
+                        "parts weighted to the cloth's bones that hang away from it, such as a charm or a thick hem"),
         "drive_slots": IntProperty(
             name="Triangles per Vertex", default=4, min=1, max=8,
             description="How many nearby cloth triangles each driven vertex follows, the nearest weighted most. 1 "
