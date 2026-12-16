@@ -1415,6 +1415,11 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
         items=[("AUTO", "Auto", "A plane when the faces are flat, else a cylinder"),
                ("CYLINDER", "Cylinder", "Rows by height and columns round the vertical axis: skirts, coats, sleeves"),
                ("PLANE", "Plane", "Rows and columns across the faces' flattest direction: capes, panels")])
+    surface: bpy.props.EnumProperty(
+        name="Surface", default="MIDDLE",
+        items=[("OUTSIDE", "Outside", "On the outermost layer: for a smooth outside over an uneven inside"),
+               ("MIDDLE", "Middle", "Between the outermost layer and a lining within 3 cm of it, else on the outside"),
+               ("INSIDE", "Inside", "On the innermost layer: for a smooth inside under an uneven outside")])
 
     @classmethod
     def poll(cls, context):
@@ -1433,7 +1438,8 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
         if context.mode != "OBJECT":
             bpy.ops.object.mode_set(mode="OBJECT")
         try:
-            obj, text = proxy.part_from_render_mesh(src, s.target, s.config, self.edge, self.shape)
+            obj, text = proxy.part_from_render_mesh(src, s.target, s.config, self.edge, self.shape,
+                                                    self.surface)
         except ValueError as e:
             return refused(self, f"{src.name}: {e}")
         obj["ree_gpuc_notice"] = text

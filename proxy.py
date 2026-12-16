@@ -3,8 +3,10 @@ quad grid about 5 cm a side on the mesh's mid-surface, skinned with the mesh's o
 
 The grid is laid on a cylinder round the vertical axis (skirts, coats, sleeves: rows by height, columns by angle
 round each row's centre, a ring unless the faces leave a gap) or on a plane (capes, panels: the faces' flattest
-direction its normal). Each grid point casts a ray onto the faces: outward from the axis, or along the plane's normal;
-the first hit, or the middle of it and the next one within ``project.THICK`` (an outside and its lining). A point on
+direction its normal, its outside where their normals face). Each grid point casts a ray across the faces, by
+``surface``: OUTSIDE from outside inward, the first hit; MIDDLE the same, or the middle of it and the next one within
+``project.THICK`` (an outside and its lining); INSIDE from the axis (or the plane's inside) outward, the first hit. A
+point on
 the grid's border that misses carries on from the two inside it; a cell with a corner that still misses is left out
 (an opening, a slit). The proxy then goes through ``structure.from_mesh``, so it is an ordinary Part made from a mesh.
 
@@ -61,16 +63,23 @@ def _faces(src, arm) -> tuple:
     return co, tris, w, names
 
 
-def _ray(bvh, origin, d, reach):
-    """The mid-surface point along ``d`` from ``origin``: the first hit, or the middle of it and the next within
-    ``project.THICK``. (point, face normal), or (None, None)."""
-    d = Vector(d)
-    loc, nrm, _, _ = bvh.ray_cast(Vector(origin), d, reach)
+def _ray(bvh, outside, inward, reach, surface):
+    """The point ``surface`` picks on the line from ``outside`` along ``inward`` (``reach`` long); (point, face
+    normal), or (None, None)."""
+    d = Vector(inward)
+    if surface == "INSIDE":
+        start, d = Vector(outside) + d * reach, -d
+    else:
+        start = Vector(outside)
+    loc, nrm, _, _ = bvh.ray_cast(start, d, reach)
     if loc is None:
         return None, None
-    loc2, _, _, _ = bvh.ray_cast(loc + d * 1e-4, d, project.THICK)
     p = np.array(loc)
-    return ((p + np.array(loc2)) / 2 if loc2 is not None else p), np.array(nrm)
+    if surface == "MIDDLE":
+        loc2, _, _, _ = bvh.ray_cast(loc + d * 1e-4, d, project.THICK)
+        if loc2 is not None:
+            p = (p + np.array(loc2)) / 2
+    return p, np.array(nrm)
 
 
 def _count(span, edge, least=2) -> int:
@@ -83,7 +92,7 @@ def flat(pts) -> bool:
     return bool(np.sqrt(max(ev[0], 0.0) / max(ev[1], 1e-12)) < FLAT)
 
 
-def _cylinder(bvh, pts, edge) -> tuple:
+def _cylinder(bvh, pts, edge, surface) -> tuple:
     """Grid points (rows, cols, 3; NaN where a ray misses), hit normals, whether it is a ring."""
     z = pts[:, 2]
     top, bottom = float(z.max()), float(z.min())
@@ -121,23 +130,24 @@ def _cylinder(bvh, pts, edge) -> tuple:
         span = 2 * np.pi - best * 2 * np.pi / bins
         cols = _count(span * radius, edge)
         theta = a0 + np.linspace(0, span, cols)
-    reach = 4 * float(np.linalg.norm(rel, axis=1).max()) + 1.0
+    reach = 2 * float(np.linalg.norm(rel, axis=1).max()) + 0.5     # from outside to the axis, not past it
     co = np.full((rows, cols, 3), np.nan)
     nrm = np.zeros((rows, cols, 3))
     for r in range(rows):
-        o = (centre[r, 0], centre[r, 1], hz[r])
+        o = np.array((centre[r, 0], centre[r, 1], hz[r]))
         for c, t in enumerate(theta):
-            p, n = _ray(bvh, o, (np.cos(t), np.sin(t), 0.0), reach)
+            out = np.array((np.cos(t), np.sin(t), 0.0))
+            p, n = _ray(bvh, o + reach * out, -out, reach, surface)
             if p is not None:
                 co[r, c], nrm[r, c] = p, n
     return co, nrm, ring
 
 
-def _plane(bvh, pts, edge) -> tuple:
+def _plane(bvh, pts, edge, surface, face_n) -> tuple:
     """Grid points (rows, cols, 3; NaN where a ray misses), hit normals, False (never a ring)."""
     mid = pts.mean(0)
     _, vec = np.linalg.eigh(np.cov((pts - mid).T))
-    normal = vec[:, 0]
+    normal = vec[:, 0] * (1.0 if float(vec[:, 0] @ face_n) >= 0 else -1.0)    # toward the outside
     down = np.array([0.0, 0.0, -1.0]) - normal * -normal[2]
     if np.linalg.norm(down) < 0.3:                   # a level plane: down its longest spread
         down = vec[:, 2]
@@ -150,8 +160,8 @@ def _plane(bvh, pts, edge) -> tuple:
     nrm = np.zeros((rows, cols, 3))
     for r, vv in enumerate(np.linspace(v.min(), v.max(), rows)):
         for c, uu in enumerate(np.linspace(u.min(), u.max(), cols)):
-            o = mid + uu * across + vv * down - back * normal
-            p, n = _ray(bvh, o, normal, 2 * back)
+            o = mid + uu * across + vv * down + back * normal
+            p, n = _ray(bvh, o, -normal, 2 * back, surface)
             if p is not None:
                 co[r, c], nrm[r, c] = p, n
     return co, nrm, False
@@ -178,14 +188,18 @@ def _extend(co, ring) -> np.ndarray:
     return co
 
 
-def lay(src, arm, edge=EDGE, kind="AUTO") -> dict:
+def lay(src, arm, edge=EDGE, kind="AUTO", surface="MIDDLE") -> dict:
     """The proxy over the selected faces of ``src``: particles (armature space), quads, face corner UVs, bone names
     and weights per particle, whether it was laid on a cylinder; raises ``ValueError``."""
     co, tris, w, names = _faces(src, arm)
     pts = co[np.unique(tris)]
     bvh = BVHTree.FromPolygons(co.tolist(), tris.tolist(), all_triangles=True)
     round_ = not flat(pts) if kind == "AUTO" else kind == "CYLINDER"
-    grid, hit_n, ring = (_cylinder if round_ else _plane)(bvh, pts, edge)
+    if round_:
+        grid, hit_n, ring = _cylinder(bvh, pts, edge, surface)
+    else:
+        face_n = np.cross(co[tris[:, 1]] - co[tris[:, 0]], co[tris[:, 2]] - co[tris[:, 0]]).sum(0)
+        grid, hit_n, ring = _plane(bvh, pts, edge, surface, face_n)
     grid = _extend(grid, ring)
     rows, cols = grid.shape[:2]
     ok = ~np.isnan(grid[..., 0])
@@ -238,7 +252,7 @@ def _barycentric(p, a, b, c) -> np.ndarray:
     return out / max(out.sum(), 1e-12)
 
 
-def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO") -> tuple:
+def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surface="MIDDLE") -> tuple:
     """A new Part of the cloth over the selected faces of ``src`` (see the module). Returns (Part, notice); raises
     ``ValueError``."""
     import bpy
@@ -246,7 +260,7 @@ def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO") -> tup
     arm = generate._armature(coll)
     if arm is None or arm.type != "ARMATURE":
         raise ValueError("the cloth has no armature")
-    g = lay(src, arm, edge, kind)
+    g = lay(src, arm, edge, kind, surface)
     me = bpy.data.meshes.new("gpuc_proxy")
     me.from_pydata(g["co"].tolist(), [], [list(f) for f in g["faces"]])
     layer = me.uv_layers.new(name="UVMap")
