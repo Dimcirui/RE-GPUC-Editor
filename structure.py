@@ -743,8 +743,9 @@ def from_mesh(src, coll, config=None) -> tuple:
     """A new editable Part of the cloth made of the mesh ``src`` (its modifiers applied, its Armature modifiers
     not): its vertices the particles at rest, its faces, its UV map, its weights to the cloth's armature's bones
     as the skin (the heaviest up to the game's bones, in 255ths), links from the faces with the Part's link
-    settings, default values. Returns (Part, notice); raises ``ValueError`` when the
-    mesh is no cloth."""
+    settings, default values but Simulation weight: when some particle is skinned to a bone that is not the body's
+    (``canon.body_bones``), each particle's share of skin on such bones. Returns (Part, notice); raises
+    ``ValueError`` when the mesh is no cloth."""
     from . import generate, props
     arm = generate._armature(coll)
     if arm is None or arm.type != "ARMATURE":
@@ -799,6 +800,12 @@ def from_mesh(src, coll, config=None) -> tuple:
                       (0 if gpuc_build.direction(game[a], game[b]) == "vert" else 1)))
     links = np.asarray(links, np.int64).reshape(-1, 4)
     values = {f: np.full(n, canon.DEFAULTS[f], np.float32) for f in canon.FIELD_NAMES}
+    body = canon.body_bones()
+    on_body = np.array([names[k] in body for k in used] + [False], bool)[np.where(skin_w > 0, skin, len(used))]
+    share = (skin_w * ~on_body).sum(1) / np.maximum(skin_w.sum(1), 1e-9)     # of the skin on the cloth's bones
+    by_share = bool((share > 0).any() and (share < 1).any())     # held by the body somewhere, free elsewhere
+    if by_share:
+        values["sim_weight"] = np.clip(share, 0.0, 1.0).astype(np.float32)
     data = {"locked": True, "count": n, "tile": tile, "co": co, "tris": tris, "tri_uv": tri_uv, "links": links,
             "tails": np.asarray([shape_tail[s] for s in links[:, 3]], np.float32).reshape(-1, 4),
             "nodes": [names[k] for k in used], "skin": skin, "skin_w": skin_w, "normal": topology.normals(co, tris),
@@ -814,8 +821,9 @@ def from_mesh(src, coll, config=None) -> tuple:
     follow.record(obj)
     bpy.context.view_layer.update()
     anchors.record(obj)
-    text = (f"Made from {src.name}: {n} particles, {len(links)} links. Paint Simulation weight 0 where it is "
-            f"held")
+    text = (f"Made from {src.name}: {n} particles, {len(links)} links. "
+            + ("Simulation weight follows how much of each particle's skin is on the cloth's bones"
+               if by_share else "Paint Simulation weight 0 where it is held"))
     if outside:
         text += f"; {outside} UV corners outside 0-1 were clamped"
     return obj, text
