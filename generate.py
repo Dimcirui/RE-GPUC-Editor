@@ -10,7 +10,7 @@ particle's values from the old grid.
 
 Maintenance constraints:
 - The hierarchy and names follow the RE Chain Editor's: the purple <name>.gpuc collection holds
-  ``GPUC_HEADER <collection>`` on the armature, its Configs (``GPUC_CONFIG_00``, ...) and under each its Parts
+  ``GPUC_HEADER [Joints] <collection>`` (or ``[Vertices]``, what the file drives) on the armature, its Configs (``GPUC_CONFIG_00``, ...) and under each its Parts
   (``GPUC_PART_00_<bone>``, ...).
 - These objects sit at no offset: a Part's mesh is in armature space."""
 import bpy
@@ -294,6 +294,7 @@ def new_header(coll, arm=None) -> bpy.types.Object:
     obj.empty_display_type, obj.empty_display_size = "CUBE", 0.03
     obj.hide_render = True
     coll.objects.link(obj)
+    props.name_header(obj)
     if arm is not None:
         props.place_under(obj, arm)
     return obj

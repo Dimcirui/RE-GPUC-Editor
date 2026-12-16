@@ -101,6 +101,18 @@ def _redraw_any(self, context):
     _redraw(self, context)
 
 
+def name_header(head) -> None:
+    """Name the Header after its cloth and what the file drives: ``GPUC_HEADER [Joints] <cloth>``."""
+    from . import reference
+    coll = reference.cloth_of(head)
+    if coll is None:
+        return
+    kind = "Vertices" if head.ree_gpuc_header.drive_mode == "VERTICES" else "Joints"
+    want = f"GPUC_HEADER [{kind}] {coll.name}"
+    if head.name != want:
+        head.name = want
+
+
 def _drive_mode(self, context):
     """Drive Mesh Vertices on a cloth made here picks its vertices By Cloth Bones when its particles skin to bones
     other than the body's."""
@@ -110,6 +122,7 @@ def _drive_mode(self, context):
         coll = reference.cloth_of(head)
         if coll is not None and canon.cloth_bones(parts(coll)):
             self.drive_selection = "BONES"
+    name_header(head)
     _redraw(self, context)
 
 
@@ -741,17 +754,28 @@ class REE_GPUC_BoneName(bpy.types.PropertyGroup):
     """A bone of a list, by name (``name``)."""
 
 
-DRIVEN_BONES = [("SKIN", "Skin Bones", "Drive every bone the Part is skinned to but the body's (spine, limbs, "
-                                       "neck and their helper bones); a Part made from bones drives its own bones"),
+DRIVEN_BONES = [("SKIN", "Skin Bones", "Drive every bone the Parts are skinned to but the body's (spine, limbs, "
+                                       "neck and their helper bones)"),
                 ("LISTED", "Listed", "Drive only the bones listed")]
+
+
+class REE_GPUC_Cloth(bpy.types.PropertyGroup):
+    """The settings of a whole cloth, on its GPUC collection."""
+    driven_bones: EnumProperty(name="Driven Bones", items=DRIVEN_BONES, default="SKIN",
+                               update=lambda self, context: setattr(self, "driven_set", True),
+                               description="Which bones the cloth's particles drive. A bone's joint is driven by "
+                                           "every particle skinned to it, in any Part")
+    driven_list: bpy.props.CollectionProperty(type=REE_GPUC_BoneName)
+    driven_index: IntProperty()
+    driven_set: BoolProperty(description="Driven Bones is this cloth's own, no longer read from its Parts")
 
 
 class REE_GPUC_Part(bpy.types.PropertyGroup):
     """A part block of the .gpuc and its particle grid's generation."""
     config: PointerProperty(name="Config", type=bpy.types.Object, poll=_poll_config, update=_part_config)
     armature: PointerProperty(name="Armature", type=bpy.types.Object)
-    driven_bones: EnumProperty(name="Driven Bones", items=DRIVEN_BONES, default="SKIN",
-                               description="Which bones the Part's particles drive")
+    # scenes saved before Driven Bones was the cloth's: read once into it (``canon.cloth_driven``)
+    driven_bones: EnumProperty(items=DRIVEN_BONES, default="SKIN")
     driven_list: bpy.props.CollectionProperty(type=REE_GPUC_BoneName)
     driven_index: IntProperty()
     re4_value_30: FloatProperty(update=_shared("re4_value_30"), name="Long Range Attachment Stretchiness", precision=5,
@@ -1153,8 +1177,20 @@ class REE_GPUC_Sim(bpy.types.PropertyGroup):
                                 description="The test collider picked in the panel's list (the active object)")
 
 
-CLASSES = (REE_GPUC_Header, REE_GPUC_Capsule, REE_GPUC_Plane, REE_GPUC_Key, REE_GPUC_Curve, REE_GPUC_Config, REE_GPUC_LinkTail, REE_GPUC_BoneName, REE_GPUC_Part, REE_GPUC_Settings, REE_GPUC_Collider, REE_GPUC_Force,
+CLASSES = (REE_GPUC_Header, REE_GPUC_Capsule, REE_GPUC_Plane, REE_GPUC_Key, REE_GPUC_Curve, REE_GPUC_Config, REE_GPUC_LinkTail, REE_GPUC_BoneName, REE_GPUC_Cloth, REE_GPUC_Part, REE_GPUC_Settings, REE_GPUC_Collider, REE_GPUC_Force,
            REE_GPUC_Sim)
+
+
+@bpy.app.handlers.persistent
+def _own_driven(*_):
+    """Give every cloth of a scene saved before Driven Bones was the cloth's its own (``canon.own_driven``)."""
+    from . import canon
+    for coll in bpy.data.collections:
+        if is_gpuc_collection(coll) and not coll.ree_gpuc_cloth.driven_set:
+            canon.own_driven(coll)
+        head = header(coll) if is_gpuc_collection(coll) else None
+        if head is not None:
+            name_header(head)
 
 
 def register():
@@ -1169,9 +1205,15 @@ def register():
     bpy.types.Object.ree_gpuc_collider = PointerProperty(type=REE_GPUC_Collider)
     bpy.types.Object.ree_gpuc_force = PointerProperty(type=REE_GPUC_Force)
     bpy.types.Scene.ree_gpuc_sim = PointerProperty(type=REE_GPUC_Sim)
+    bpy.types.Collection.ree_gpuc_cloth = PointerProperty(type=REE_GPUC_Cloth)
+    bpy.app.handlers.load_post.append(_own_driven)
+    bpy.app.timers.register(lambda: _own_driven() and None, first_interval=0.1)    # the file already open
 
 
 def unregister():
+    if _own_driven in bpy.app.handlers.load_post:
+        bpy.app.handlers.load_post.remove(_own_driven)
+    del bpy.types.Collection.ree_gpuc_cloth
     del bpy.types.Scene.ree_gpuc_sim
     del bpy.types.Object.ree_gpuc_force
     del bpy.types.Object.ree_gpuc_collider

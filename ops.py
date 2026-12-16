@@ -1623,76 +1623,79 @@ class REE_GPUC_OT_back_to_bones(bpy.types.Operator):
         return {"FINISHED"}
 
 
-def _driven_part(context):
-    obj = context.active_object
-    return obj if (props.is_part(obj) and canon.has(obj) and (not canon.locked(obj) or canon.made_here(obj))
-                   and not canon.file_part(obj)) else None
+def _driven_cloth(context):
+    """The cloth whose Driven Bones the buttons change: the active one, when it drives joints."""
+    coll = _settings(context).target
+    head = props.header(coll)
+    if head is None or head.ree_gpuc_header.drive_mode == "VERTICES":
+        return None
+    return coll
 
 
 class REE_GPUC_OT_driven_add(bpy.types.Operator):
-    """Add the bones selected on the Part's armature to its driven bones, else an empty entry to pick one"""
+    """Add the bones selected on the cloth's armature to its driven bones, else an empty entry to pick one"""
     bl_idname = "ree_gpuc.driven_add"
     bl_label = "Add Driven Bones"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
-        return _driven_part(context) is not None
+        return _driven_cloth(context) is not None
 
     def execute(self, context):
-        obj = _driven_part(context)
-        p = obj.ree_gpuc_part
-        arm = p.armature
-        have = {b.name for b in p.driven_list}
+        coll = _driven_cloth(context)
+        canon.own_driven(coll)
+        c = coll.ree_gpuc_cloth
+        arm = generate._armature(coll)
+        have = {b.name for b in c.driven_list}
         sel = generate._selected(arm) if arm is not None and arm.type == "ARMATURE" else set()
         picked = [b.name for b in arm.data.bones if b.name in sel] if sel else []
         new = [n for n in picked if n not in have]
         for name in new or [""]:
-            p.driven_list.add().name = name
-        p.driven_index = len(p.driven_list) - 1
-        p.driven_bones = "LISTED"
+            c.driven_list.add().name = name
+        c.driven_index = len(c.driven_list) - 1
+        c.driven_bones = "LISTED"
         if picked and not new:
             self.report({"INFO"}, "The selected bones are listed already")
         return {"FINISHED"}
 
 
 class REE_GPUC_OT_driven_remove(bpy.types.Operator):
-    """Remove the active entry from the Part's driven bones"""
+    """Remove the active entry from the cloth's driven bones"""
     bl_idname = "ree_gpuc.driven_remove"
     bl_label = "Remove Driven Bone"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
-        obj = _driven_part(context)
-        return obj is not None and 0 <= obj.ree_gpuc_part.driven_index < len(obj.ree_gpuc_part.driven_list)
+        coll = _driven_cloth(context)
+        return coll is not None and 0 <= coll.ree_gpuc_cloth.driven_index < len(coll.ree_gpuc_cloth.driven_list)
 
     def execute(self, context):
-        p = _driven_part(context).ree_gpuc_part
-        p.driven_list.remove(p.driven_index)
-        p.driven_index = min(p.driven_index, len(p.driven_list) - 1)
+        c = _driven_cloth(context).ree_gpuc_cloth
+        c.driven_list.remove(c.driven_index)
+        c.driven_index = min(c.driven_index, len(c.driven_list) - 1)
         return {"FINISHED"}
 
 
 class REE_GPUC_OT_driven_from_skin(bpy.types.Operator):
-    """List the bones Skin Bones drives (every skin bone but the body's) as the Part's driven bones, to edit them"""
+    """List the bones Skin Bones drives (every bone the Parts are skinned to but the body's), to edit them"""
     bl_idname = "ree_gpuc.driven_from_skin"
     bl_label = "List Skin Bones"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
     def poll(cls, context):
-        return _driven_part(context) is not None
+        return _driven_cloth(context) is not None
 
     def execute(self, context):
-        obj = _driven_part(context)
-        p = obj.ree_gpuc_part
-        p.driven_list.clear()
-        body = canon.body_bones()
-        for name in canon.skin_bones(canon.load(obj)):
-            if name not in body:
-                p.driven_list.add().name = name
-        p.driven_bones = "LISTED"
+        coll = _driven_cloth(context)
+        canon.own_driven(coll)
+        c = coll.ree_gpuc_cloth
+        c.driven_list.clear()
+        for name in canon.cloth_bones(props.parts(coll)):
+            c.driven_list.add().name = name
+        c.driven_bones = "LISTED"
         return {"FINISHED"}
 
 

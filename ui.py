@@ -457,6 +457,10 @@ def draw_file(layout, context, head) -> None:
                          text="Import Reference Mesh Again" if h.drive_reference else "Import Reference Mesh",
                          icon="IMPORT")
         col.prop(h, "drive_slots")
+    from . import reference
+    coll = reference.cloth_of(head)
+    if coll is not None and h.drive_mode != "VERTICES":
+        _driven_bones(layout, coll, head)
 
 
 def draw_header(layout, head) -> None:
@@ -532,10 +536,11 @@ class REE_GPUC_PT_object_config(_ObjectPanel, bpy.types.Panel):
     def draw(self, context):
         draw_config(self.layout, context, context.object)
 class REE_GPUC_UL_bones(bpy.types.UIList):
-    """A Part's driven bones"""
+    """A cloth's driven bones"""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
-        arm = data.armature
+        from . import generate
+        arm = generate._armature(data.id_data)
         if arm is not None and arm.type == "ARMATURE":
             layout.prop_search(item, "name", arm.data, "bones", text="", emboss=False)
         else:
@@ -587,27 +592,33 @@ def draw_config(layout, context, obj) -> None:
             col.prop(cfg, name, text=label)
 
 
-def _driven_bones(layout, obj):
-    p = obj.ree_gpuc_part
-    header, body = layout.panel("ree_gpuc_driven_bones", default_closed=p.driven_bones == "SKIN")
-    row = header.row()
-    row.label(text="Driven Bones")
-    row.prop(p, "driven_bones", text="")
-    if body is None:
-        return
-    if p.driven_bones == "SKIN":
-        body.label(text="Every bone the Part is skinned to but the body's is driven by its particles")
-        body.operator("ree_gpuc.driven_from_skin", icon="BONE_DATA")
-        return
-    row = body.row()
-    row.template_list("REE_GPUC_UL_bones", "", p, "driven_list", p, "driven_index", rows=4)
-    col = row.column(align=True)
-    col.operator("ree_gpuc.driven_add", text="", icon="ADD")
-    col.operator("ree_gpuc.driven_remove", text="", icon="REMOVE")
-    col.separator()
-    col.operator("ree_gpuc.driven_from_skin", text="", icon="BONE_DATA")
-    if not p.driven_list:
-        body.label(text="No bone listed: the Part drives none", icon="INFO")
+def _driven_bones(layout, coll, head):
+    """The cloth's Driven Bones, and the joints its file drives (kept as they are)."""
+    from . import fileio
+    c = coll.ree_gpuc_cloth
+    col = _split(layout)
+    col.prop(c, "driven_bones")
+    if c.driven_bones == "LISTED":
+        row = layout.row()
+        row.template_list("REE_GPUC_UL_bones", "", c, "driven_list", c, "driven_index", rows=4)
+        side = row.column(align=True)
+        side.operator("ree_gpuc.driven_add", text="", icon="ADD")
+        side.operator("ree_gpuc.driven_remove", text="", icon="REMOVE")
+        side.separator()
+        side.operator("ree_gpuc.driven_from_skin", text="", icon="BONE_DATA")
+        if not c.driven_list:
+            layout.label(text="No bone listed: the new Parts drive none", icon="INFO")
+    else:
+        layout.operator("ree_gpuc.driven_from_skin", icon="BONE_DATA")
+    joints = [n for n in head.get(fileio.JOINTS_KEY, ()) if n]
+    if joints:
+        header, body = layout.panel("ree_gpuc_file_joints", default_closed=True)
+        header.label(text=f"The File's Joints ({len(joints)}, kept)")
+        if body is not None:
+            col = body.column(align=True)
+            col.active = False
+            for name in joints:
+                col.label(text=name, icon="BONE_DATA")
 
 
 class REE_GPUC_UL_keys(bpy.types.UIList):
@@ -848,8 +859,6 @@ def draw_part(layout, context, obj) -> None:
     sub.enabled = not re4_kept
     sub.operator("ree_gpuc.move_to_group", text="Move", icon="FORWARD")
     _block_settings(layout, group or obj, re4_part, re4_kept)
-    if (not canon.locked(obj) or canon.made_here(obj)) and not canon.file_part(obj):
-        _driven_bones(layout, obj)
     _overall_stiffness(layout, context, obj)
     if not re4_kept:
         header, body = layout.panel("ree_gpuc_part_export", default_closed=True)

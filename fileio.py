@@ -1260,6 +1260,13 @@ def _build_cloth(coll, head, cfg_objs, part_objs, ext, mesh_coll=None, mesh_file
                              f"({', '.join(shared[:3])}{', ...' if len(shared) > 3 else ''}) and it is not welded to "
                              f"it: their joints follow both Parts")
         base += n
+    mode, listed = canon.cloth_driven(coll)
+    if mode == "LISTED" and not vertices:            # a listed bone no Part is skinned to: said below
+        for name in listed:
+            if name not in bones:
+                notes.append(f"{name} is not a bone of the armature: it is not driven")
+            elif full(name) not in driving:
+                driving[full(name)] = set()
     if handed:
         moved_skin = [f"{bones[b]} → {bones[up]}" for b, up in handed.items()]
         notes.append(Info(f"{len(handed)} skin bones have no weights in the mesh, so their particles skin to the "

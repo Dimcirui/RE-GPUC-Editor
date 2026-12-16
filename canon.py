@@ -767,13 +767,57 @@ def body_bones() -> set:
     return _body
 
 
-def driven_names(obj, d) -> list:
-    """The bones the Part drives (its Driven Bones setting): its skin bones but the body's, or the bones listed."""
+def _old_driven(obj) -> list:
+    """A Part's own Driven Bones from before it was the cloth's: its skin bones but the body's, or its list."""
     p = obj.ree_gpuc_part
     if p.driven_bones == "LISTED":
         return list(dict.fromkeys(b.name for b in p.driven_list if b.name))
     body = body_bones()
-    return [b for b in skin_bones(d) if b not in body]
+    return [b for b in skin_bones(load(obj)) if b not in body]
+
+
+def _old_parts(coll) -> list:
+    from . import props
+    return [o for o in props.parts(coll) if has(o) and (not locked(o) or made_here(o)) and not file_part(o)]
+
+
+def cloth_driven(coll) -> tuple:
+    """The cloth's Driven Bones: ("SKIN", None), or ("LISTED", bone names). A cloth from a scene saved before it
+    was the cloth's takes it from its Parts: Skin Bones when all of them had it, else the bones they drove."""
+    if coll is None:
+        return "SKIN", None
+    c = coll.ree_gpuc_cloth
+    if not c.driven_set:
+        olds = _old_parts(coll)
+        if all(o.ree_gpuc_part.driven_bones == "SKIN" for o in olds):
+            return "SKIN", None
+        return "LISTED", list(dict.fromkeys(b for o in olds for b in _old_driven(o)))
+    if c.driven_bones == "SKIN":
+        return "SKIN", None
+    return "LISTED", list(dict.fromkeys(b.name for b in c.driven_list if b.name))
+
+
+def own_driven(coll) -> None:
+    """Write the cloth's Driven Bones as ``cloth_driven`` reads it, so it is the cloth's own from now on."""
+    c = coll.ree_gpuc_cloth
+    if c.driven_set:
+        return
+    mode, names = cloth_driven(coll)
+    c.driven_list.clear()
+    for name in names or ():
+        c.driven_list.add().name = name
+    c.driven_bones, c.driven_set = mode, True
+
+
+def driven_names(obj, d) -> list:
+    """The bones the Part drives: the cloth's Driven Bones (``cloth_driven``) it is skinned to."""
+    from . import reference
+    mode, names = cloth_driven(reference.cloth_of(obj))
+    skin = skin_bones(d)
+    if mode == "SKIN":
+        body = body_bones()
+        return [b for b in skin if b not in body]
+    return [b for b in skin if b in set(names)]
 
 
 def cloth_bones(part_objs) -> list:
