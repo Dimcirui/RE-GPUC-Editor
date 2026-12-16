@@ -542,15 +542,22 @@ class REE_GPUC_PT_object_config(_ObjectPanel, bpy.types.Panel):
     def draw(self, context):
         draw_config(self.layout, context, context.object)
 class REE_GPUC_UL_bones(bpy.types.UIList):
-    """A cloth's driven bones"""
+    """A cloth's driven bones: each with its index on the armature"""
 
     def draw_item(self, context, layout, data, item, icon, active_data, active_propname, index):
         from . import generate
         arm = generate._armature(data.id_data)
-        if arm is not None and arm.type == "ARMATURE":
-            layout.prop_search(item, "name", arm.data, "bones", text="", emboss=False)
+        bones = arm.data.bones if arm is not None and arm.type == "ARMATURE" else None
+        at = bones.find(item.name) if bones is not None and item.name else -1
+        row = layout.row(align=True)
+        number = row.row()
+        number.ui_units_x = 2.2
+        number.alert = at < 0
+        number.label(text=f"#{at}" if at >= 0 else "?")
+        if bones is not None:
+            row.prop_search(item, "name", arm.data, "bones", text="", emboss=False, icon="BONE_DATA")
         else:
-            layout.prop(item, "name", text="", emboss=False)
+            row.prop(item, "name", text="", emboss=False)
 
 
 def draw_config(layout, context, obj) -> None:

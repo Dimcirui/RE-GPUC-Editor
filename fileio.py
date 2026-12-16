@@ -380,6 +380,26 @@ def reference_mesh_file(coll) -> str:
     return str(h.drive_reference[REFERENCE_KEY]) if is_reference(h.drive_reference) else ""
 
 
+def same_name_meshes(folder: str, stem: str) -> list:
+    """``<stem>.mesh.<number>`` files below ``folder``, then elsewhere in the ``natives`` tree it lies in (RE4 keeps
+    a cloth's .mesh in a folder of its own), nearest first."""
+    prefix = stem.lower() + ".mesh."
+    roots = [folder]
+    parts = os.path.normpath(folder).split(os.sep)
+    low = [p.lower() for p in parts]
+    if "natives" in low:
+        roots.append(os.sep.join(parts[:len(low) - low[::-1].index("natives")]))
+    out = []
+    for root in roots:
+        for here, _, names in os.walk(root):
+            for n in sorted(names):
+                if n.lower().startswith(prefix) and n[len(prefix):].isdigit():
+                    p = os.path.join(here, n)
+                    if p not in out:
+                        out.append(p)
+    return out
+
+
 def matching_meshes(folder: str, arm) -> list:
     """The ``*.mesh.<number>`` files in ``folder`` whose skeleton is ``arm``'s, by name."""
     bones = [b.name for b in arm.data.bones]
@@ -465,6 +485,15 @@ def export_mesh(coll, path: str, mesh_file: str = "", mesh_coll=None) -> tuple:
             return found, path, []
         renamed = os.path.join(folder, stem + (name[name.find(".gpuc"):] if ".gpuc" in name else os.path.splitext(name)[1]))
         return found, renamed, [f"Found {os.path.basename(found)} beside it: exported as {os.path.basename(renamed)}"]
+    for stem in stems[:1]:                         # the same name further away: below, or in its natives tree
+        near = [p for p in same_name_meshes(folder, stem) if os.path.dirname(p) != folder]
+        fit = [p for p in near if fits(p)[0]]
+        if len(fit) == 1 or fit and os.path.dirname(fit[0]).startswith(folder + os.sep):
+            return fit[0], path, [Info(f"Took {os.path.relpath(fit[0], folder)}, the same-name .mesh")]
+        if len(fit) > 1:
+            raise ExportError(f"{len(fit)} {stem}.mesh files have the cloth's skeleton "
+                              f"({', '.join(os.path.relpath(p, folder) for p in fit[:3])}): paste the one into Mesh "
+                              f"File, {FORCE_HINT}")
     others = [o for o in matching_meshes(folder, arm) if os.path.basename(o).split(".mesh.")[0] not in stems]
     looked = " or ".join(f"{s}.mesh" for s in tried)
     where = f"in {folder}" if folder else "beside the .gpuc"

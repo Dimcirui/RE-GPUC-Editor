@@ -20,6 +20,8 @@
 - **Fewer messages** — tools no longer report what they just did, and imports and exports show only problems.
 
 ### Fixed
+- **Finding the .mesh** — with none beside the `.gpuc`, the export takes the same-name `.mesh` from a folder below it or elsewhere in its `natives` tree, as RE4 keeps them.
+- **Listed driven bones** — each shows its bone's index, and one that names no bone is marked.
 - **Export file name** — a `.mesh` dropped into the export's file browser names the `.gpuc` after it, beside it, and is the mesh the export reads; a name typed with another ending gets `.gpuc` and the game's version.
 - **Error messages** — a few cases that showed a Python traceback now say what to change, and some problems no longer show another problem's fix.
 - **RE4 joints at rest** — joints driven by an edited RE4 cloth no longer shift slightly at rest.
