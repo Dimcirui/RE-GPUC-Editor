@@ -460,43 +460,6 @@ class REE_GPUC_OT_check(bpy.types.Operator):
         return {"FINISHED"}
 
 
-def _cloth_armature(context):
-    s = _settings(context)
-    h = props.header(s.target)
-    if h is not None and h.parent is not None and h.parent.type == "ARMATURE":
-        return h.parent
-    return next((p.ree_gpuc_part.armature for p in props.parts(s.target) if p.ree_gpuc_part.armature), None)
-
-
-class REE_GPUC_OT_switch_to_pose(bpy.types.Operator):
-    """Switch the active cloth's armature to Pose Mode"""
-    bl_idname = "ree_gpuc.switch_to_pose"
-    bl_label = "Switch to Pose Mode"
-
-    @classmethod
-    def poll(cls, context):
-        return _cloth_armature(context) is not None or (context.active_object is not None
-                                                         and context.active_object.type == "ARMATURE")
-
-    def execute(self, context):
-        arm = _cloth_armature(context) or context.active_object
-        if context.mode != "OBJECT":
-            bpy.ops.object.mode_set(mode="OBJECT")
-        _select_only(context, arm)
-        bpy.ops.object.mode_set(mode="POSE")
-        return {"FINISHED"}
-
-
-class REE_GPUC_OT_switch_to_object(bpy.types.Operator):
-    """Switch back to Object Mode"""
-    bl_idname = "ree_gpuc.switch_to_object"
-    bl_label = "Switch to Object Mode"
-
-    def execute(self, context):
-        bpy.ops.object.mode_set(mode="OBJECT")
-        return {"FINISHED"}
-
-
 # --- Pose Mode: parts from bones ----------------------------------------------------------------------------
 
 RING = [("AUTO", "Auto", "Closed if the chains go all the way around"),
@@ -547,7 +510,7 @@ class _PartOptions:
     def poll(cls, context):
         obj = context.active_object
         if obj is None or obj.type != "ARMATURE" or obj.mode != "POSE":
-            return False
+            return greyed(cls, "Select the chains' bones on the armature in Pose Mode")
         if props.re4_without_bones(_settings(context).target):
             return greyed(cls, "The cloth was imported without its mesh collection: import it again with the mesh "
                                "collection to add Parts")
@@ -669,8 +632,9 @@ class REE_GPUC_OT_regenerate_part(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return (context.mode == "OBJECT" and props.is_part(obj) and obj.select_get()
-                and canon.attached(obj))
+        if not (props.is_part(obj) and obj.select_get() and canon.attached(obj)):
+            return greyed(cls, "Select a Part that follows its bones")
+        return context.mode == "OBJECT" or greyed(cls, "Leave Edit Mode first")
 
     def invoke(self, context, event):
         self._fill(context.active_object)
@@ -815,7 +779,7 @@ class REE_GPUC_OT_collider_from_bones(bpy.types.Operator):
     def poll(cls, context):
         obj = context.active_object
         if obj is None or obj.type != "ARMATURE" or obj.mode != "POSE":
-            return False
+            return greyed(cls, "Select the bones on the armature in Pose Mode")
         n = len(_selected_bones(obj))
         if not n:
             return greyed(cls, "Select the bones to add collision on")
@@ -1160,7 +1124,8 @@ class REE_GPUC_OT_reset_rest_offsets(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         objs = context.objects_in_mode if context.mode == "EDIT_MESH" else [context.object]
-        return any(props.is_part(o) and canon.attached(o) for o in objs if o)
+        return (any(props.is_part(o) and canon.attached(o) for o in objs if o)
+                or greyed(cls, "Select a Part that follows its bones"))
 
     def execute(self, context):
         objs = list(context.objects_in_mode) if context.mode == "EDIT_MESH" else [context.object]
@@ -1218,7 +1183,9 @@ class REE_GPUC_OT_part_shape(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return context.mode == "EDIT_MESH" and props.is_part(obj) and canon.attached(obj)
+        if context.mode == "EDIT_MESH" and props.is_part(obj) and canon.attached(obj):
+            return True
+        return greyed(cls, "In Edit Mode, select particles or faces of a Part that follows its bones")
 
     def execute(self, context):
         obj = context.active_object
@@ -1276,14 +1243,18 @@ class REE_GPUC_OT_set_value(bpy.types.Operator):
     bl_label = "Set on Selected"
     bl_options = {"REGISTER", "UNDO"}
 
+    field: bpy.props.StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+
     @classmethod
     def poll(cls, context):
         if context.mode != "EDIT_MESH" or not any(props.is_part(o) for o in context.objects_in_mode):
-            return False
+            return greyed(cls, "Select particles of a Part in Edit Mode")
         return _field_in_game(cls, context, context.objects_in_mode)
 
     def execute(self, context):
         s = _settings(context)
+        if self.field:
+            s.field = self.field
         value = float(np.float32(s.value))
         s.colour_by = s.field
         if s.field == "sim_weight":
@@ -1317,6 +1288,8 @@ class REE_GPUC_OT_paint(bpy.types.Operator):
     bl_label = "Paint"
     bl_options = {"REGISTER", "UNDO"}
 
+    field: bpy.props.StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+
     @classmethod
     def poll(cls, context):
         obj = _paint_target(context)
@@ -1324,6 +1297,8 @@ class REE_GPUC_OT_paint(bpy.types.Operator):
 
     def execute(self, context):
         s = _settings(context)
+        if self.field:
+            s.field = self.field
         obj = _paint_target(context)
         s.colour_by = s.field
         if context.mode != "OBJECT":
@@ -1346,8 +1321,9 @@ class REE_GPUC_OT_edit_as_mesh(bpy.types.Operator):
     @classmethod
     def poll(cls, context):
         obj = context.active_object
-        return (context.mode == "OBJECT" and props.is_part(obj) and canon.attached(obj)
-                and canon.skin_armature(obj) is not None)
+        if not (props.is_part(obj) and canon.attached(obj) and canon.skin_armature(obj) is not None):
+            return greyed(cls, "Select a Part that follows its bones")
+        return context.mode == "OBJECT" or greyed(cls, "Leave Edit Mode first")
 
     def execute(self, context):
         from . import structure
@@ -1375,8 +1351,11 @@ class REE_GPUC_OT_part_from_mesh(bpy.types.Operator):
     def poll(cls, context):
         obj = context.active_object
         coll = _settings(context).target
-        return (context.mode == "OBJECT" and obj is not None and obj.type == "MESH" and not props.is_part(obj)
-                and coll is not None and not props.re4_without_bones(coll))
+        if coll is None or props.re4_without_bones(coll):
+            return greyed(cls, "Choose the cloth to add the Part to")
+        if obj is None or obj.type != "MESH" or props.is_part(obj):
+            return greyed(cls, "Select the mesh to make the Part from")
+        return context.mode == "OBJECT" or greyed(cls, "Leave Edit Mode first")
 
     def execute(self, context):
         from . import structure
@@ -1411,8 +1390,11 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
     def poll(cls, context):
         obj = context.active_object
         coll = _settings(context).target
-        return (context.mode in {"OBJECT", "EDIT_MESH"} and obj is not None and obj.type == "MESH"
-                and not props.is_part(obj) and coll is not None and not props.re4_without_bones(coll))
+        if coll is None or props.re4_without_bones(coll):
+            return greyed(cls, "Choose the cloth to add the Part to")
+        if obj is None or obj.type != "MESH" or props.is_part(obj):
+            return greyed(cls, "Select the game mesh, and in Edit Mode its cloth's faces")
+        return context.mode in {"OBJECT", "EDIT_MESH"}
 
     def execute(self, context):
         from . import proxy
@@ -1902,7 +1884,8 @@ class REE_GPUC_OT_drive_vertices(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == "EDIT_MESH" and bool(_reference_edit_objects(context))
+        return (context.mode == "EDIT_MESH" and bool(_reference_edit_objects(context))
+                or greyed(cls, "Pick the driven vertices in Edit Mode"))
 
     def execute(self, context):
         for obj in _reference_edit_objects(context):
@@ -1936,7 +1919,8 @@ class REE_GPUC_OT_drive_select_near(bpy.types.Operator):
 
     @classmethod
     def poll(cls, context):
-        return context.mode == "EDIT_MESH" and bool(_reference_edit_objects(context))
+        return (context.mode == "EDIT_MESH" and bool(_reference_edit_objects(context))
+                or greyed(cls, "Pick the driven vertices in Edit Mode"))
 
     def execute(self, context):
         from .modules import vertex_drive
@@ -1994,7 +1978,7 @@ class REE_GPUC_OT_drive_spread_lods(bpy.types.Operator):
 
 CLASSES = (REE_GPUC_OT_import, REE_GPUC_FH_import, REE_GPUC_OT_export, REE_GPUC_OT_create_header, REE_GPUC_OT_new_config,
            REE_GPUC_OT_move_to_group, REE_GPUC_OT_new_group,
-           REE_GPUC_OT_check, REE_GPUC_OT_switch_to_pose, REE_GPUC_OT_switch_to_object, REE_GPUC_OT_part_from_parents,
+           REE_GPUC_OT_check, REE_GPUC_OT_part_from_parents,
            REE_GPUC_OT_part_from_selected, REE_GPUC_OT_regenerate_part, REE_GPUC_OT_select_part_bones,
            REE_GPUC_OT_add_collider, REE_GPUC_OT_remove_collider, REE_GPUC_OT_collider_from_bones, REE_GPUC_OT_copy, REE_GPUC_OT_paste,
            REE_GPUC_OT_set_bits, REE_GPUC_OT_curve_key_add, REE_GPUC_OT_curve_key_remove, REE_GPUC_OT_curve_sort,

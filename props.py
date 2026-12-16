@@ -984,10 +984,6 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
     show_curves: BoolProperty(name="Curve graph", default=True, update=_redraw,
                               description="The active Config's (or the active Part's Config's) two curves in the "
                                           "corner of the 3D view")
-    particle_mode: EnumProperty(name="Edit with", default="WEIGHT",
-                                items=[("WEIGHT", "Weight Paint", "Paint a value's group with the weight brushes"),
-                                       ("VIEW_3D", "3D Viewport", "Select particles in the 3D view, set a value"),
-                                       ("UV", "UV Editor", "Select particles on the grid UV, set a value")])
     collider_kind: EnumProperty(name="Collision Shape", items=_COLLIDER_KINDS)
     test_collider_kind: EnumProperty(name="Collider", items=TEST_KINDS)
 

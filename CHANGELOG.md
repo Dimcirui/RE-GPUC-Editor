@@ -9,6 +9,7 @@
 - **By Cloth Bones** — a Vertex Selection for Drive Mesh Vertices: the cloth drives the vertices weighted to its own bones, so a leg under a skirt no longer moves with it. The default for a new cloth skinned to such bones.
 
 ### Changed
+- **Sidebar in working order** — Cloth, Proxy Mesh, Particles & Constraints, Collision, Preview, Display and Presets, shown in every mode; each particle value has its own row, and buttons for another mode are greyed with the reason in their tooltip.
 - **Chains of different lengths** — a Part made from bones lines its chains up by height, so a chain that begins lower or has more bones than its neighbours no longer pulls the faces aslant.
 - **Driven Bones** — Skin Bones no longer drives the body's bones (spine, limbs, neck), so a Part from Mesh works without listing its bones.
 - **Fewer refusals** — edits in Edit Mode are tidied instead of undone, the export picks a setting that works instead of stopping, and tools use what they can of the selection.

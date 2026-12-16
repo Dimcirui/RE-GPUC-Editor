@@ -41,9 +41,8 @@ class _Sidebar:
     bl_space_type, bl_region_type, bl_category = "VIEW_3D", "UI", CATEGORY
 
 
-class REE_GPUC_PT_general(_Sidebar, bpy.types.Panel):
-    bl_label = "GPUC: General Tools"
-    bl_context = "objectmode"
+class REE_GPUC_PT_cloth(_Sidebar, bpy.types.Panel):
+    bl_label = "GPUC: Cloth"
 
     def draw(self, context):
         s = context.scene.ree_gpuc
@@ -55,21 +54,45 @@ class REE_GPUC_PT_general(_Sidebar, bpy.types.Panel):
         row.operator("ree_gpuc.create_header", text="Create", icon="ADD")
         row.operator("ree_gpuc.check", icon="VIEWZOOM")
         _collections(layout, s)
-        layout.operator("ree_gpuc.new_config")
-        header, body = layout.panel("ree_gpuc_general_parts")
-        header.label(text="Parts")
-        if body is not None:
-            obj = context.active_object
-            if props.is_part(obj) and obj.select_get() and canon.attached(obj):
-                body.operator("ree_gpuc.regenerate_part")
-                body.operator("ree_gpuc.edit_as_mesh", icon="EDITMODE_HLT")
-            body.operator("ree_gpuc.part_from_mesh", icon="MESH_DATA")
-            body.operator("ree_gpuc.part_from_render_mesh", icon="MOD_REMESH")
-            body.operator("ree_gpuc.weld_parts", icon="AUTOMERGE_ON")
-            body.label(text="Create new parts in Pose Mode.")
-            body.operator("ree_gpuc.switch_to_pose")
-        header, body = layout.panel("ree_gpuc_general_mesh")
-        header.label(text="Mesh")
+        layout.label(text="Config for New Parts")
+        row = layout.row(align=True)
+        row.prop(s, "config", text="")
+        row.operator("ree_gpuc.new_config", text="", icon="ADD")
+
+
+class REE_GPUC_PT_proxy(_Sidebar, bpy.types.Panel):
+    """The tools that make or change the proxy mesh itself: its particles, faces and rest places."""
+    bl_label = "GPUC: Proxy Mesh"
+
+    def draw(self, context):
+        s = context.scene.ree_gpuc
+        layout = self.layout
+        obj = context.active_object
+        layout.label(text="Create")
+        col = layout.column(align=True)
+        col.operator("ree_gpuc.part_from_parents", text="From Parent Bones", icon="BONE_DATA")
+        col.operator("ree_gpuc.part_from_selected", text="From Selected Bones", icon="BONE_DATA")
+        col.operator("ree_gpuc.part_from_mesh", icon="MESH_DATA")
+        col.operator("ree_gpuc.part_from_render_mesh", icon="MOD_REMESH")
+        layout.label(text="Edit")
+        col = layout.column(align=True)
+        col.operator("ree_gpuc.regenerate_part", icon="FILE_REFRESH")
+        if props.is_part(obj) and canon.from_bones(obj) and not canon.attached(obj):
+            col.operator("ree_gpuc.back_to_bones", icon="LOOP_BACK")
+        else:
+            col.operator("ree_gpuc.edit_as_mesh", icon="EDITMODE_HLT")
+        col.operator("ree_gpuc.select_part_bones", icon="RESTRICT_SELECT_OFF")
+        layout.label(text="Shape")
+        col = layout.column(align=True)
+        for key, label in (("SLIT", "Cut Slit"), ("REMOVE", "Remove Faces"), ("RESTORE", "Restore Shape")):
+            col.operator("ree_gpuc.part_shape", text=label).action = key
+        layout.label(text="Rest Offsets")
+        layout.prop(s, "show_base_positions")
+        row = layout.row(align=True)
+        row.operator("ree_gpuc.reset_rest_offsets", text="Reset Selected").selected_only = True
+        row.operator("ree_gpuc.reset_rest_offsets", text="Reset All").selected_only = False
+        header, body = layout.panel("ree_gpuc_proxy_fit", default_closed=True)
+        header.label(text="Fit to Mesh")
         if body is not None:
             body.operator("ree_gpuc.fit_to_mesh", icon="MOD_SHRINKWRAP")
             row = body.row(align=True)
@@ -77,32 +100,88 @@ class REE_GPUC_PT_general(_Sidebar, bpy.types.Panel):
             row.operator("ree_gpuc.anchor_to_mesh", icon="PINNED")
 
 
-class REE_GPUC_PT_pose(_Sidebar, bpy.types.Panel):
-    bl_label = "GPUC: Pose Mode Tools"
-    bl_context = "posemode"
+def _value_range(layout, context):
+    """The chosen particle value's mapping range on the active Part (Simulation weight: fixed)."""
+    s = context.scene.ree_gpuc
+    obj = context.active_object
+    if s.field == "sim_weight":
+        layout.label(text="Mapping Range: 0 - 1 (fixed)")
+    elif props.is_part(obj):
+        layout.label(text=f"Mapping Range · {obj.name}")
+        row = layout.row(align=True)
+        row.prop(obj.ree_gpuc_part, s.field + "_range", index=0, text="Min")
+        row.prop(obj.ree_gpuc_part, s.field + "_range", index=1, text="Max")
+
+
+def _value_tool(layout, context, setting: bool):
+    """The particle value chooser, its mapping range and, with ``setting``, the value to set (the UV editor's)."""
+    s = context.scene.ree_gpuc
+    _split(layout).prop(s, "field")
+    _value_range(layout, context)
+    if setting:
+        col = _split(layout)
+        col.active = context.mode == "EDIT_MESH"
+        col.prop(s, "value")
+        layout.operator("ree_gpuc.set_value", icon="CHECKMARK")
+
+
+def _value_rows(layout, context, items):
+    s = context.scene.ree_gpuc
+    edit = context.mode == "EDIT_MESH"
+    col = layout.column(align=True)
+    for key, label, *_ in items:
+        row = col.row(align=True)
+        row.prop_enum(s, "field", key, text=label)
+        row.operator("ree_gpuc.paint", text="", icon="BRUSH_DATA").field = key
+        if edit:
+            row.operator("ree_gpuc.set_value", text="", icon="CHECKMARK").field = key
+
+
+class REE_GPUC_PT_particles(_Sidebar, bpy.types.Panel):
+    """What the proxy mesh carries for the gpuc: particle values, links, welds and skin."""
+    bl_label = "GPUC: Particles & Constraints"
 
     def draw(self, context):
         s = context.scene.ree_gpuc
         layout = self.layout
-        _collections(layout, s)
-        layout.label(text="GPUC Config")
-        row = layout.row(align=True)
-        row.prop(s, "config", text="")
-        row.operator("ree_gpuc.new_config", text="", icon="ADD")
-        layout.operator("ree_gpuc.part_from_parents")
-        layout.operator("ree_gpuc.part_from_selected")
-        layout.label(text="Collision Tools")
-        layout.prop(s, "collider_kind")
-        layout.operator("ree_gpuc.collider_from_bones")
-        layout.label(text="Extra Tools")
-        layout.operator("ree_gpuc.select_part_bones")
-        layout.label(text="Configure parts in Object Mode.")
-        layout.operator("ree_gpuc.switch_to_object")
+        layout.label(text="Particle Values")
+        items = props._field_items(s, context)
+        _value_rows(layout, context, [x for x in items if not x[0].startswith("unkn")])
+        unknown = [x for x in items if x[0].startswith("unkn")]
+        if unknown:
+            header, body = layout.panel("ree_gpuc_values_unknown", default_closed=True)
+            header.label(text="Unknown Values")
+            if body is not None:
+                _value_rows(body, context, unknown)
+        _value_range(layout, context)
+        if context.mode == "EDIT_MESH":
+            _split(layout).prop(s, "value")
+        from . import linkedit
+        if linkedit.part(context) is not None:
+            layout.separator()
+            layout.label(text="Links")
+            _links(layout, context)
+        layout.separator()
+        layout.operator("ree_gpuc.weld_parts", icon="AUTOMERGE_ON")
+        obj = context.active_object
+        if props.is_part(obj) and canon.skin_part(obj):
+            layout.separator()
+            layout.label(text="Skin")
+            _skin_rows(layout, obj)
+
+
+class REE_GPUC_PT_collision(_Sidebar, bpy.types.Panel):
+    bl_label = "GPUC: Collision"
+
+    def draw(self, context):
+        s = context.scene.ree_gpuc
+        layout = self.layout
+        _split(layout).prop(s, "collider_kind")
+        layout.operator("ree_gpuc.collider_from_bones", icon="MESH_CAPSULE")
 
 
 class REE_GPUC_PT_presets(_Sidebar, bpy.types.Panel):
     bl_label = "GPUC: Presets"
-    bl_context = "objectmode"
     bl_options = {"DEFAULT_CLOSED"}
 
     def draw(self, context):
@@ -115,92 +194,15 @@ class REE_GPUC_PT_presets(_Sidebar, bpy.types.Panel):
         layout.label(text=label)
         layout.prop(s, "preset")
         layout.operator("ree_gpuc.apply_preset", icon="CHECKMARK")
-        layout.operator("ree_gpuc.save_preset", icon="ADD")
-        layout.operator("ree_gpuc.open_preset_folder", icon="FILE_FOLDER")
-        layout.label(text="Type follows the active GPUC object")
-
-
-class REE_GPUC_PT_clipboard(_Sidebar, bpy.types.Panel):
-    bl_label = "GPUC: Clipboard"
-    bl_context = "objectmode"
-    bl_options = {"DEFAULT_CLOSED"}
-
-    def draw(self, context):
-        layout = self.layout
-        layout.label(text="Copy GPUC Object Properties")
-        row = layout.row()
+        row = layout.row(align=True)
+        row.operator("ree_gpuc.save_preset", icon="ADD")
+        row.operator("ree_gpuc.open_preset_folder", text="", icon="FILE_FOLDER")
+        layout.separator()
+        row = layout.row(align=True)
         row.operator("ree_gpuc.copy")
         row.operator("ree_gpuc.paste")
-        layout.label(text="Clipboard Contents:")
         clip = context.scene.get("ree_gpuc_clipboard")
-        layout.label(text=f"{clip['type']} ({clip['source']})" if clip else "Empty")
-
-
-def _value_tool(layout, context, setting: bool, select_particles: bool = False):
-    """Draw the particle value chooser and its mapping range; with ``setting``, also the value to set."""
-    s = context.scene.ree_gpuc
-    col = _split(layout)
-    col.prop(s, "field")
-    obj = context.active_object
-    if s.field == "sim_weight":
-        layout.label(text="Mapping Range: 0 - 1 (fixed)")
-    elif props.is_part(obj):
-        layout.label(text=f"Mapping Range · {obj.name}")
-        row = layout.row(align=True)
-        row.prop(obj.ree_gpuc_part, s.field + "_range", index=0, text="Min")
-        row.prop(obj.ree_gpuc_part, s.field + "_range", index=1, text="Max")
-    else:
-        layout.label(text="Select a Part to edit its mapping range", icon="INFO")
-    if setting:
-        if select_particles and context.mode != "EDIT_MESH":
-            layout.operator("ree_gpuc.edit_particles", icon="EDITMODE_HLT")
-        col = _split(layout)
-        col.active = context.mode == "EDIT_MESH"
-        col.prop(s, "value")
-        layout.operator("ree_gpuc.set_value", icon="CHECKMARK")
-
-
-class REE_GPUC_PT_particles(_Sidebar, bpy.types.Panel):
-    bl_label = "GPUC: Particles"
-
-    def draw(self, context):
-        s = context.scene.ree_gpuc
-        layout = self.layout
-        header, body = layout.panel("ree_gpuc_particle_offsets")
-        header.label(text="Position Offsets")
-        if body is not None:
-            body.prop(s, "show_base_positions")
-            body.label(text="Edit Part vertices to adjust offsets", icon="INFO")
-            body.separator()
-            row = body.row(align=True)
-            row.operator("ree_gpuc.reset_rest_offsets", text="Reset Selected").selected_only = True
-            row.operator("ree_gpuc.reset_rest_offsets", text="Reset All").selected_only = False
-        obj = context.active_object
-        if props.is_part(obj) and canon.attached(obj):
-            header, body = layout.panel("ree_gpuc_particle_shape")
-            header.label(text="Shape")
-            if body is not None:
-                g = canon.recipe(obj)
-                body.label(text=f"{len(g['slits'])} slits, {len(g['mask'])} faces left out")
-                if context.mode != "EDIT_MESH":
-                    body.label(text="Select particles or faces in Edit Mode", icon="INFO")
-                col = body.column(align=True)
-                col.active = context.mode == "EDIT_MESH"
-                for key, label in (("SLIT", "Cut Slit"), ("REMOVE", "Remove Faces"), ("RESTORE", "Restore Shape")):
-                    col.operator("ree_gpuc.part_shape", text=label).action = key
-        header, body = layout.panel("ree_gpuc_particle_weights")
-        header.label(text="Weight Strength")
-        if body is None:
-            return
-        _split(body).prop(s, "particle_mode")
-        if s.particle_mode == "WEIGHT":
-            _value_tool(body, context, setting=False)
-            body.operator("ree_gpuc.paint", icon="BRUSH_DATA")
-            return
-        _value_tool(body, context, setting=True, select_particles=True)
-        if s.particle_mode == "UV":
-            body.label(text="Open a UV Editor to use this")
-            _split(body).prop(s, "show_uv_values")
+        layout.label(text=f"Copied: {clip['type']} ({clip['source']})" if clip else "Copied: nothing")
 
 
 class REE_GPUC_PT_simulate(_Sidebar, bpy.types.Panel):
@@ -438,20 +440,17 @@ class REE_GPUC_PT_driven_vertices(_Sidebar, bpy.types.Panel):
             li = int(obj[fileio.SUBMESH_KEY][0])
             counts[li] = counts.get(li, 0) + len(fileio.group_members(obj))
         layout.label(text="Driven: " + ", ".join(f"LOD{k} {n}" for k, n in sorted(counts.items())))
-        if context.mode == "EDIT_MESH":
-            # selecting changes no driven vertex; Add / Remove Selected then change GPUC_Drive
-            layout.label(text="Select:")
-            row = layout.row(align=True)
-            op = row.operator("ree_gpuc.drive_select_near", text="Near the Cloth", icon="RESTRICT_SELECT_OFF")
-            if heads:
-                op.distance = heads[0].ree_gpuc_header.drive_distance
-            row.operator("ree_gpuc.drive_vertices", text="Driven", icon="RESTRICT_SELECT_OFF").action = "SELECT"
-            layout.label(text="Change:")
-            row = layout.row(align=True)
-            row.operator("ree_gpuc.drive_vertices", text="Add Selected", icon="ADD").action = "ADD"
-            row.operator("ree_gpuc.drive_vertices", text="Remove Selected", icon="REMOVE").action = "REMOVE"
-        else:
-            layout.label(text="Edit Mode: pick the driven vertices", icon="INFO")
+        # selecting changes no driven vertex; Add / Remove Selected then change GPUC_Drive
+        layout.label(text="Select:")
+        row = layout.row(align=True)
+        op = row.operator("ree_gpuc.drive_select_near", text="Near the Cloth", icon="RESTRICT_SELECT_OFF")
+        if heads:
+            op.distance = heads[0].ree_gpuc_header.drive_distance
+        row.operator("ree_gpuc.drive_vertices", text="Driven", icon="RESTRICT_SELECT_OFF").action = "SELECT"
+        layout.label(text="Change:")
+        row = layout.row(align=True)
+        row.operator("ree_gpuc.drive_vertices", text="Add Selected", icon="ADD").action = "ADD"
+        row.operator("ree_gpuc.drive_vertices", text="Remove Selected", icon="REMOVE").action = "REMOVE"
         layout.operator("ree_gpuc.drive_spread_lods", icon="MOD_DECIM")
 
 
@@ -657,57 +656,46 @@ def _overall_stiffness(layout, context, obj) -> None:
         body.label(text=tail.summary())
 
 
-class REE_GPUC_PT_links(_Sidebar, bpy.types.Panel):
+def _links(layout, context):
     """The links between the selected particles of the Part in Edit Mode."""
-    bl_label = "GPUC: Links"
-
-    @classmethod
-    def poll(cls, context):
-        from . import linkedit
-        return linkedit.part(context) is not None
-
-    def draw(self, context):
-        from . import linkedit
-        obj = linkedit.part(context)
-        d = canon.load(obj)
-        s = context.scene.ree_gpuc
-        layout = self.layout
-        why = linkedit.why_not(obj)
-        if why:
-            layout.label(text=why, icon="INFO")
-            return
-        every, idx = linkedit.between(obj, d), linkedit.picked(obj, d, context.scene)
-        ln, tails = canon.links(d), canon.link_tails(obj, d)
-        col = layout.column(align=True)
-        col.label(text=f"{len(idx)} of {len(every)} links between the selected particles")
-        for k, (_, label, _) in enumerate(props.LINK_SHAPES):
-            mine = every[ln[every, 3] == k]
-            text = f"{label}: 0"
-            if len(mine):
-                ks = tails[mine, 0]
-                stiff = f"{ks.min():.3g}" if ks.min() == ks.max() else f"{ks.min():.3g}-{ks.max():.3g}"
-                own = int(d["own"][mine].sum())
-                text = f"{label}: {len(mine)} ({own} own), stiffness {stiff}"
-            row = col.row(align=True)
-            row.active = bool(len(mine))
-            row.prop(s, "link_pick", index=k, text=text)
-        layout.label(text="Stiffness")
-        row = layout.row(align=True)
-        row.operator("ree_gpuc.link_stiffness", icon="MODIFIER")
-        row.operator("ree_gpuc.link_follow", icon="LINKED")
-        row = layout.row(align=True)
-        row.prop(s, "stiffness_preset", text="")
-        row.operator("ree_gpuc.link_save_preset", text="", icon="ADD")
-        layout.operator("ree_gpuc.link_apply_preset", text=f"Apply to {len(idx)} Selected Links", icon="CHECKMARK")
-        layout.label(text="Links")
-        sub = layout.column(align=True)
-        sub.enabled = not linkedit.why_not(obj, structure=True)
-        sub.operator("ree_gpuc.link_remove", text=f"Remove {len(idx)} Links", icon="X")
-        sub.operator_menu_enum("ree_gpuc.link_add", "shape", text="Add Link Between Two", icon="ADD")
-        if not sub.enabled:
-            layout.label(text="Its file's structure stays: tails only", icon="INFO")
-        elif d["attached"] and obj.get(canon.LINK_EDITS_KEY) is not None:
-            layout.label(text="Links added or removed last until the grid changes", icon="INFO")
+    from . import linkedit
+    obj = linkedit.part(context)
+    d = canon.load(obj)
+    s = context.scene.ree_gpuc
+    why = linkedit.why_not(obj)
+    if why:
+        layout.label(text=why, icon="INFO")
+        return
+    every, idx = linkedit.between(obj, d), linkedit.picked(obj, d, context.scene)
+    ln, tails = canon.links(d), canon.link_tails(obj, d)
+    col = layout.column(align=True)
+    col.label(text=f"{len(idx)} of {len(every)} links between the selected particles")
+    for k, (_, label, _) in enumerate(props.LINK_SHAPES):
+        mine = every[ln[every, 3] == k]
+        text = f"{label}: 0"
+        if len(mine):
+            ks = tails[mine, 0]
+            stiff = f"{ks.min():.3g}" if ks.min() == ks.max() else f"{ks.min():.3g}-{ks.max():.3g}"
+            own = int(d["own"][mine].sum())
+            text = f"{label}: {len(mine)} ({own} own), stiffness {stiff}"
+        row = col.row(align=True)
+        row.active = bool(len(mine))
+        row.prop(s, "link_pick", index=k, text=text)
+    layout.label(text="Stiffness")
+    row = layout.row(align=True)
+    row.operator("ree_gpuc.link_stiffness", icon="MODIFIER")
+    row.operator("ree_gpuc.link_follow", icon="LINKED")
+    row = layout.row(align=True)
+    row.prop(s, "stiffness_preset", text="")
+    row.operator("ree_gpuc.link_save_preset", text="", icon="ADD")
+    layout.operator("ree_gpuc.link_apply_preset", text=f"Apply to {len(idx)} Selected Links", icon="CHECKMARK")
+    layout.label(text="Links")
+    sub = layout.column(align=True)
+    sub.enabled = not linkedit.why_not(obj, structure=True)
+    sub.operator("ree_gpuc.link_remove", text=f"Remove {len(idx)} Links", icon="X")
+    sub.operator_menu_enum("ree_gpuc.link_add", "shape", text="Add Link Between Two", icon="ADD")
+    if not sub.enabled:
+        layout.label(text="Its file's structure stays: tails only", icon="INFO")
 
 
 class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
@@ -927,8 +915,9 @@ class REE_GPUC_PT_object_force(_ObjectPanel, bpy.types.Panel):
         sub.label(text=f"Scale x {sim.gain(obj):.3g}")
 
 
-CLASSES = (REE_GPUC_PT_driven_vertices, REE_GPUC_PT_general, REE_GPUC_PT_pose, REE_GPUC_PT_presets, REE_GPUC_PT_clipboard, REE_GPUC_PT_particles, REE_GPUC_PT_links, REE_GPUC_UL_colliders, REE_GPUC_PT_simulate,
-           REE_GPUC_PT_display, REE_GPUC_PT_uv, REE_GPUC_PT_object_header, REE_GPUC_UL_keys, REE_GPUC_UL_bones, REE_GPUC_PT_object_config,
+CLASSES = (REE_GPUC_PT_driven_vertices, REE_GPUC_PT_cloth, REE_GPUC_PT_proxy, REE_GPUC_PT_particles,
+           REE_GPUC_PT_collision, REE_GPUC_UL_colliders, REE_GPUC_PT_simulate, REE_GPUC_PT_display, REE_GPUC_PT_presets,
+           REE_GPUC_PT_uv, REE_GPUC_PT_object_header, REE_GPUC_UL_keys, REE_GPUC_UL_bones, REE_GPUC_PT_object_config,
            REE_GPUC_PT_object_part, REE_GPUC_PT_object_group, REE_GPUC_PT_object_collision, REE_GPUC_PT_object_plane, REE_GPUC_PT_object_collider, REE_GPUC_PT_object_force)
 
 
