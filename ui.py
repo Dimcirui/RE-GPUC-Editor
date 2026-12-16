@@ -64,6 +64,7 @@ class REE_GPUC_PT_general(_Sidebar, bpy.types.Panel):
                 body.operator("ree_gpuc.regenerate_part")
                 body.operator("ree_gpuc.edit_as_mesh", icon="EDITMODE_HLT")
             body.operator("ree_gpuc.part_from_mesh", icon="MESH_DATA")
+            body.operator("ree_gpuc.part_from_render_mesh", icon="MOD_REMESH")
             body.operator("ree_gpuc.weld_parts", icon="AUTOMERGE_ON")
             body.label(text="Create new parts in Pose Mode.")
             body.operator("ree_gpuc.switch_to_pose")

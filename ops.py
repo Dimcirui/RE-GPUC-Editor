@@ -1391,6 +1391,44 @@ class REE_GPUC_OT_part_from_mesh(bpy.types.Operator):
         return {"FINISHED"}
 
 
+class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
+    """Make a Part of the active cloth over the active mesh's selected faces (all of them when none is selected): a
+    grid on the mesh's mid-surface, skinned with the mesh's weights where each particle sits. The mesh is left as it
+    is"""
+    bl_idname = "ree_gpuc.part_from_render_mesh"
+    bl_label = "Part from Render Mesh"
+    bl_options = {"REGISTER", "UNDO"}
+
+    edge: bpy.props.FloatProperty(name="Edge", default=0.05, min=0.01, max=0.5, subtype="DISTANCE", unit="LENGTH",
+                                  description="How far apart the particles are")
+    shape: bpy.props.EnumProperty(
+        name="Shape", default="AUTO",
+        items=[("AUTO", "Auto", "A plane when the faces are flat, else a cylinder"),
+               ("CYLINDER", "Cylinder", "Rows by height and columns round the vertical axis: skirts, coats, sleeves"),
+               ("PLANE", "Plane", "Rows and columns across the faces' flattest direction: capes, panels")])
+
+    @classmethod
+    def poll(cls, context):
+        obj = context.active_object
+        coll = _settings(context).target
+        return (context.mode in {"OBJECT", "EDIT_MESH"} and obj is not None and obj.type == "MESH"
+                and not props.is_part(obj) and coll is not None and not props.re4_without_bones(coll))
+
+    def execute(self, context):
+        from . import proxy
+        src = context.active_object
+        s = _settings(context)
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        try:
+            obj, text = proxy.part_from_render_mesh(src, s.target, s.config, self.edge, self.shape)
+        except ValueError as e:
+            return refused(self, f"{src.name}: {e}")
+        obj["ree_gpuc_notice"] = text
+        _select_only(context, obj)
+        return {"FINISHED"}
+
+
 class REE_GPUC_OT_fit_to_mesh(bpy.types.Operator):
     """Move the active cloth's particles from the mesh they sit on to another mesh with the same faces (the same
     mesh sculpted, or converted for another character or game): each particle keeps its place on the mesh and its
@@ -1964,6 +2002,7 @@ CLASSES = (REE_GPUC_OT_import, REE_GPUC_FH_import, REE_GPUC_OT_export, REE_GPUC_
            REE_GPUC_OT_reset_rest_offsets, REE_GPUC_OT_part_shape, REE_GPUC_OT_set_value, REE_GPUC_OT_paint, REE_GPUC_OT_normalize_skin,
            REE_GPUC_OT_edit_as_mesh, REE_GPUC_OT_back_to_bones, REE_GPUC_OT_driven_add,
            REE_GPUC_OT_driven_remove, REE_GPUC_OT_driven_from_skin, REE_GPUC_OT_part_from_mesh,
+           REE_GPUC_OT_part_from_render_mesh,
            REE_GPUC_OT_attach_to_bones, REE_GPUC_OT_follow_bones, REE_GPUC_OT_refit_to_mesh,
            REE_GPUC_OT_anchor_to_mesh, REE_GPUC_OT_fit_to_mesh,
            REE_GPUC_OT_simulate, REE_GPUC_OT_sim_reset, REE_GPUC_OT_import_reference,

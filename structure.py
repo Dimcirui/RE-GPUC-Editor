@@ -739,13 +739,14 @@ def _read_source(src, arm) -> tuple:
     return co, faces, face_uv, names, w
 
 
-def from_mesh(src, coll, config=None) -> tuple:
+def from_mesh(src, coll, config=None, label=None) -> tuple:
     """A new editable Part of the cloth made of the mesh ``src`` (its modifiers applied, its Armature modifiers
     not): its vertices the particles at rest, its faces, its UV map, its weights to the cloth's armature's bones
     as the skin (the heaviest up to the game's bones, in 255ths), links from the faces with the Part's link
     settings, default values but Simulation weight, from each particle's share of skin off the body's bones
     (``canon.body_bones``): driving mesh vertices, that share, which no mesh weight blends again; driving joints,
-    0 where it is none, else 1, as the mesh's weights already blend the joints' move. Returns (Part, notice);
+    0 where it is none, else 1, as the mesh's weights already blend the joints' move. ``label`` names the Part in
+    place of the mesh's name. Returns (Part, notice);
     raises ``ValueError`` when the mesh is no cloth."""
     from . import generate, props
     arm = generate._armature(coll)
@@ -784,7 +785,8 @@ def from_mesh(src, coll, config=None) -> tuple:
 
     existing = props.parts(coll)
     tile = max((p.ree_gpuc_part.uv_tile for p in existing), default=-1) + 1
-    name = generate.unique_name("GPUC_PART_", "_" + src.name)
+    label = label or src.name
+    name = generate.unique_name("GPUC_PART_", "_" + label)
     obj = bpy_new_part(coll, arm, name, config)
     p = obj.ree_gpuc_part
     p.uv_tile = tile
@@ -824,7 +826,7 @@ def from_mesh(src, coll, config=None) -> tuple:
     follow.record(obj)
     bpy.context.view_layer.update()
     anchors.record(obj)
-    text = (f"Made from {src.name}: {n} particles, {len(links)} links. "
+    text = (f"Made from {label}: {n} particles, {len(links)} links. "
             + ("Simulation weight follows how much of each particle's skin is on the cloth's bones"
                if held and vertices else "Particles skinned to the body's bones alone are held (Simulation weight 0)"
                if held else "Paint Simulation weight 0 where it is held"))

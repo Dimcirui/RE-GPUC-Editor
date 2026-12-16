@@ -1,0 +1,268 @@
+"""Part from Render Mesh: a low-poly proxy laid over the selected faces of a render mesh, as the game's proxies are, a
+quad grid about 5 cm a side on the mesh's mid-surface, skinned with the mesh's own weights where each particle sits.
+
+The grid is laid on a cylinder round the vertical axis (skirts, coats, sleeves: rows by height, columns by angle
+round each row's centre, a ring unless the faces leave a gap) or on a plane (capes, panels: the faces' flattest
+direction its normal). Each grid point casts a ray onto the faces: outward from the axis, or along the plane's normal;
+the first hit, or the middle of it and the next one within ``project.THICK`` (an outside and its lining). A point on
+the grid's border that misses carries on from the two inside it; a cell with a corner that still misses is left out
+(an opening, a slit). The proxy then goes through ``structure.from_mesh``, so it is an ordinary Part made from a mesh.
+
+Maintenance constraints:
+- Positions are in the armature's space, +Z up, as a Part's are.
+- The faces are the mesh's own data at rest (no modifiers), so its selection is the one Edit Mode shows."""
+import numpy as np
+from mathutils import Vector
+from mathutils.bvhtree import BVHTree
+
+from . import project
+
+EDGE = 0.05              # m: the proxy's edge, the game's RE4 proxies' median
+GAP = np.radians(20)     # an empty arc this wide round the axis makes the cylinder open
+FLAT = 0.35              # the faces are a plane when their thinnest spread is under this share of the next one
+SLOTS = 8                # skin bones kept per particle before structure.from_mesh trims to the game's
+LEAST = 0.03             # a smaller share of a particle's skin is dropped: a neighbouring triangle's corner, not its own
+
+
+def _faces(src, arm) -> tuple:
+    """(vertices in the armature's space, triangles of the selected faces (all when none is selected), weights:
+    vertices x bones, bone names); raises ``ValueError``."""
+    me = src.data
+    if src.mode == "EDIT":
+        src.update_from_editmode()
+    me.calc_loop_triangles()
+    n = len(me.vertices)
+    co = np.empty(3 * n, np.float32)
+    me.vertices.foreach_get("co", co)
+    m = np.linalg.inv(np.array(arm.matrix_world, float)) @ np.array(src.matrix_world, float)
+    co = co.reshape(-1, 3).astype(float) @ m[:3, :3].T + m[:3, 3]
+    tris = np.empty(3 * len(me.loop_triangles), np.int64)
+    me.loop_triangles.foreach_get("vertices", tris)
+    tris = tris.reshape(-1, 3)
+    poly = np.empty(len(me.loop_triangles), np.int64)
+    me.loop_triangles.foreach_get("polygon_index", poly)
+    sel = np.empty(len(me.polygons), bool)
+    me.polygons.foreach_get("select", sel)
+    if sel.any():
+        tris = tris[sel[poly]]
+    if not len(tris):
+        raise ValueError("it has no faces")
+    groups = {g.index: g.name for g in src.vertex_groups if g.name in arm.data.bones}
+    names = sorted(set(groups.values()))
+    if not names:
+        raise ValueError(f"no vertex group is a bone of {arm.name}")
+    col = {i: names.index(name) for i, name in groups.items()}
+    w = np.zeros((n, len(names)), np.float32)
+    for v in me.vertices:
+        for ge in v.groups:
+            k = col.get(ge.group)
+            if k is not None:
+                w[v.index, k] = ge.weight
+    return co, tris, w, names
+
+
+def _ray(bvh, origin, d, reach):
+    """The mid-surface point along ``d`` from ``origin``: the first hit, or the middle of it and the next within
+    ``project.THICK``. (point, face normal), or (None, None)."""
+    d = Vector(d)
+    loc, nrm, _, _ = bvh.ray_cast(Vector(origin), d, reach)
+    if loc is None:
+        return None, None
+    loc2, _, _, _ = bvh.ray_cast(loc + d * 1e-4, d, project.THICK)
+    p = np.array(loc)
+    return ((p + np.array(loc2)) / 2 if loc2 is not None else p), np.array(nrm)
+
+
+def _count(span, edge, least=2) -> int:
+    return max(least, int(round(span / edge)) + 1)
+
+
+def flat(pts) -> bool:
+    """Whether the points spread as a plane rather than round an axis."""
+    ev = np.linalg.eigvalsh(np.cov((pts - pts.mean(0)).T))
+    return bool(np.sqrt(max(ev[0], 0.0) / max(ev[1], 1e-12)) < FLAT)
+
+
+def _cylinder(bvh, pts, edge) -> tuple:
+    """Grid points (rows, cols, 3; NaN where a ray misses), hit normals, whether it is a ring."""
+    z = pts[:, 2]
+    top, bottom = float(z.max()), float(z.min())
+    rows = _count(top - bottom, edge)
+    hz = np.linspace(top, bottom, rows)
+    centre = np.full((rows, 2), np.nan)
+    for r, h in enumerate(hz):
+        band = pts[np.abs(z - h) <= edge / 2, :2]
+        if len(band):
+            centre[r] = (band.min(0) + band.max(0)) / 2
+    have = ~np.isnan(centre[:, 0])
+    for k in range(2):
+        centre[:, k] = np.interp(np.arange(rows), np.where(have)[0], centre[have, k])
+    near = np.argmin(np.abs(z[:, None] - hz[None]), axis=1)
+    rel = pts[:, :2] - centre[near]
+    radius = float(np.median(np.linalg.norm(rel, axis=1)))
+    ang = np.arctan2(rel[:, 1], rel[:, 0])
+    bins = 72
+    full = np.zeros(bins, bool)
+    full[((ang + np.pi) / (2 * np.pi) * bins).astype(int) % bins] = True
+    run, best, start = 0, 0, 0
+    for k in range(2 * bins):                         # the widest empty arc, round the circle
+        if full[k % bins]:
+            run = 0
+            continue
+        run += 1
+        if run > best:
+            best, start = run, k - run + 1
+    ring = best * 2 * np.pi / bins < GAP
+    if ring:
+        cols = max(3, int(round(2 * np.pi * radius / edge)))
+        theta = -np.pi + 2 * np.pi * np.arange(cols) / cols
+    else:
+        a0 = -np.pi + (start + best) * 2 * np.pi / bins    # from the gap's end round to its start
+        span = 2 * np.pi - best * 2 * np.pi / bins
+        cols = _count(span * radius, edge)
+        theta = a0 + np.linspace(0, span, cols)
+    reach = 4 * float(np.linalg.norm(rel, axis=1).max()) + 1.0
+    co = np.full((rows, cols, 3), np.nan)
+    nrm = np.zeros((rows, cols, 3))
+    for r in range(rows):
+        o = (centre[r, 0], centre[r, 1], hz[r])
+        for c, t in enumerate(theta):
+            p, n = _ray(bvh, o, (np.cos(t), np.sin(t), 0.0), reach)
+            if p is not None:
+                co[r, c], nrm[r, c] = p, n
+    return co, nrm, ring
+
+
+def _plane(bvh, pts, edge) -> tuple:
+    """Grid points (rows, cols, 3; NaN where a ray misses), hit normals, False (never a ring)."""
+    mid = pts.mean(0)
+    _, vec = np.linalg.eigh(np.cov((pts - mid).T))
+    normal = vec[:, 0]
+    down = np.array([0.0, 0.0, -1.0]) - normal * -normal[2]
+    if np.linalg.norm(down) < 0.3:                   # a level plane: down its longest spread
+        down = vec[:, 2]
+    down /= np.linalg.norm(down)
+    across = np.cross(down, normal)
+    u, v, d = (pts - mid) @ across, (pts - mid) @ down, (pts - mid) @ normal
+    rows, cols = _count(np.ptp(v), edge), _count(np.ptp(u), edge)
+    back = float(np.abs(d).max()) + 0.1
+    co = np.full((rows, cols, 3), np.nan)
+    nrm = np.zeros((rows, cols, 3))
+    for r, vv in enumerate(np.linspace(v.min(), v.max(), rows)):
+        for c, uu in enumerate(np.linspace(u.min(), u.max(), cols)):
+            o = mid + uu * across + vv * down - back * normal
+            p, n = _ray(bvh, o, normal, 2 * back)
+            if p is not None:
+                co[r, c], nrm[r, c] = p, n
+    return co, nrm, False
+
+
+def _extend(co, ring) -> np.ndarray:
+    """A border point that misses, carried on from the two inside it (rows; columns too when open)."""
+    co = co.copy()
+    rows, cols = co.shape[:2]
+    for _ in range(2):
+        miss = np.isnan(co[..., 0])
+        for r, c in zip(*np.where(miss)):
+            for dr, dc in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                if (dr == 1 and r != 0) or (dr == -1 and r != rows - 1):
+                    continue
+                if dc and (ring or (dc == 1 and c != 0) or (dc == -1 and c != cols - 1)):
+                    continue
+                r1, c1, r2, c2 = r + dr, c + dc, r + 2 * dr, c + 2 * dc
+                if not (0 <= r2 < rows and 0 <= c2 < cols):
+                    continue
+                if not (miss[r1, c1] or miss[r2, c2]):
+                    co[r, c] = 2 * co[r1, c1] - co[r2, c2]
+                    break
+    return co
+
+
+def lay(src, arm, edge=EDGE, kind="AUTO") -> dict:
+    """The proxy over the selected faces of ``src``: particles (armature space), quads, face corner UVs, bone names
+    and weights per particle, whether it was laid on a cylinder; raises ``ValueError``."""
+    co, tris, w, names = _faces(src, arm)
+    pts = co[np.unique(tris)]
+    bvh = BVHTree.FromPolygons(co.tolist(), tris.tolist(), all_triangles=True)
+    round_ = not flat(pts) if kind == "AUTO" else kind == "CYLINDER"
+    grid, hit_n, ring = (_cylinder if round_ else _plane)(bvh, pts, edge)
+    grid = _extend(grid, ring)
+    rows, cols = grid.shape[:2]
+    ok = ~np.isnan(grid[..., 0])
+    span = cols if ring else cols - 1
+    cells = [(r, c) for r in range(rows - 1) for c in range(span)
+             if ok[r, c] and ok[r + 1, c] and ok[r, (c + 1) % cols] and ok[r + 1, (c + 1) % cols]]
+    if not cells:
+        raise ValueError("the grid finds too little of its faces: select more faces or choose the other Shape")
+    corners = lambda r, c: ((r, c), (r + 1, c), (r + 1, (c + 1) % cols), (r, (c + 1) % cols))  # noqa: E731
+    used = sorted({p for r, c in cells for p in corners(r, c)})
+    index = {p: k for k, p in enumerate(used)}
+    pos = np.array([grid[p] for p in used])
+    faces = [tuple(index[p] for p in corners(r, c)) for r, c in cells]
+    out = 0.0                                          # wound so that the faces turn as the mesh's do
+    for f in faces:
+        a, b, c = pos[f[0]], pos[f[1]], pos[f[2]]
+        out += float(np.dot(np.cross(b - a, c - a), sum(hit_n[used[i]] for i in f)))
+    if out < 0:
+        faces = [f[::-1] for f in faces]
+    uv = lambda p, wrap: (((p[1] if not wrap else cols) / (cols if ring else cols - 1)),  # noqa: E731
+                          1.0 - p[0] / (rows - 1))
+    face_uv = []
+    for (r, c), f in zip(cells, faces):
+        cs = corners(r, c) if out >= 0 else corners(r, c)[::-1]
+        face_uv += [uv(p, ring and p[1] == 0 and c == cols - 1) for p in cs]
+    # the skin: the mesh's weights where each particle's nearest point on the faces lies
+    weight = np.zeros((len(pos), len(names)))
+    for i, p in enumerate(pos):
+        loc, _, t, _ = bvh.find_nearest(Vector(p))
+        a, b, c = (co[v] for v in tris[t])
+        bary = _barycentric(np.array(loc), a, b, c)
+        weight[i] = bary @ w[tris[t]]
+    top = np.argsort(-weight, axis=1)[:, SLOTS:]
+    np.put_along_axis(weight, top, 0.0, axis=1)
+    weight /= np.maximum(weight.sum(1, keepdims=True), 1e-12)
+    weight[weight < LEAST] = 0.0
+    return {"co": pos, "faces": faces, "face_uv": np.array(face_uv, np.float32), "names": names,
+            "weight": weight, "cylinder": round_, "ring": ring, "rows": rows, "cols": cols}
+
+
+def _barycentric(p, a, b, c) -> np.ndarray:
+    v0, v1, v2 = b - a, c - a, p - a
+    d00, d01, d11, d20, d21 = v0 @ v0, v0 @ v1, v1 @ v1, v2 @ v0, v2 @ v1
+    den = d00 * d11 - d01 * d01
+    if abs(den) < 1e-18:
+        return np.array([1.0, 0.0, 0.0])
+    v = (d11 * d20 - d01 * d21) / den
+    w = (d00 * d21 - d01 * d20) / den
+    out = np.clip(np.array([1 - v - w, v, w]), 0.0, None)
+    return out / max(out.sum(), 1e-12)
+
+
+def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO") -> tuple:
+    """A new Part of the cloth over the selected faces of ``src`` (see the module). Returns (Part, notice); raises
+    ``ValueError``."""
+    import bpy
+    from . import generate, structure
+    arm = generate._armature(coll)
+    if arm is None or arm.type != "ARMATURE":
+        raise ValueError("the cloth has no armature")
+    g = lay(src, arm, edge, kind)
+    me = bpy.data.meshes.new("gpuc_proxy")
+    me.from_pydata(g["co"].tolist(), [], [list(f) for f in g["faces"]])
+    layer = me.uv_layers.new(name="UVMap")
+    layer.data.foreach_set("uv", g["face_uv"].ravel())
+    tmp = bpy.data.objects.new("gpuc_proxy", me)
+    tmp.matrix_world = arm.matrix_world
+    coll.objects.link(tmp)
+    try:
+        for k, name in enumerate(g["names"]):
+            idx = np.where(g["weight"][:, k] > 0)[0]
+            if len(idx):
+                vg = tmp.vertex_groups.new(name=name)
+                for i in idx:
+                    vg.add([int(i)], float(g["weight"][i, k]), "REPLACE")
+        obj, text = structure.from_mesh(tmp, coll, config, label=src.name)
+    finally:
+        bpy.data.objects.remove(tmp)
+        bpy.data.meshes.remove(me)
+    return obj, text

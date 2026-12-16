@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### New
+- **Part from Render Mesh** — makes a low-poly Part over a game mesh's selected faces: a grid on a skirt's, coat's or cape's mid-surface, skinned with the mesh's weights.
 - **RE4 chain ends without weights** — an RE4 cloth now exports when the last bones of a chain have no weights in the mesh; their particles follow the bone above.
 - **Part from Mesh** — Simulation weight starts from each particle's skin: held where only the body's bones skin it, and, for a cloth that drives mesh vertices, freer the more of its skin is on the cloth's bones.
 - **By Cloth Bones** — a Vertex Selection for Drive Mesh Vertices: the cloth drives the vertices weighted to its own bones, so a leg under a skirt no longer moves with it. The default for a new cloth skinned to such bones.
