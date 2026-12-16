@@ -178,8 +178,7 @@ class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
             done.append(name)
             for note in notes:
                 optional = note.startswith((fileio.NOT_ATTACHED, fileio.NOT_ATTACHED_PART))  # attaching is optional
-                info = optional or isinstance(note, fileio.Info)
-                self.report({"INFO"} if info else {"WARNING"}, f"{name}: {note}" if len(paths) > 1 else note)
+                self.report({"INFO"} if optional else {"WARNING"}, f"{name}: {note}" if len(paths) > 1 else note)
         if not done:
             return {"CANCELLED"}
         context.scene["REEGpucLastImportedVersion"] = int(fileio.gp.ext_of_path(paths[-1])[1:])

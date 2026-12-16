@@ -2443,13 +2443,9 @@ def check_keep(f: dict, arm, mesh_coll, path: str = "") -> tuple:
         if moved:
             notes.append(f"{moved} driven joints' indices differ from the mesh's as the RE Mesh Editor exports it: "
                          f"export with Joint Indices 'From Mesh' once the mesh is exported again")
-    except ExportError as e:
-        notes.append(Info(f"Joint indices not compared with the mesh: {e}"))
+    except ExportError:
+        pass                                          # no mesh to compare the indices with
     return joints, notes
-
-
-NO_MESH = Info("No mesh collection: the shape only. The skin bones go by index (no posing), the driven joints are "
-               "not found (export As Imported only) and a joint the reference skeleton lacks by its hash")
 
 
 def import_keep(path: str, mesh_coll=None) -> tuple:
@@ -2469,7 +2465,7 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
         if not is_re4 and not f["flags"] & 4 and f["vertex"] is None:
             raise ImportProblem("its Kernel Flags lack Mesh Multi Joint Deform and it drives no mesh vertices the "
                                 "editor reads")
-        joints, notes = [], [NO_MESH]
+        joints, notes = [], []
     if not _contiguous(f["part_of"]):
         raise ImportProblem("a part's particles are not all together")
     r = gp.read(raw)
@@ -2503,7 +2499,6 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     for i, block in enumerate(r["parts"]):
         sel = np.where(f["part_of"] == i)[0]
         if not len(sel):
-            notes.append(Info(f"part block {i} has no particles: left out"))
             continue
         first, n = int(sel[0]), len(sel)
         tri_keep = [k for k, t in enumerate(f["tris"]) if first <= t[0] < first + n]
@@ -2530,14 +2525,6 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
             quads = topology.quads(data["tris"], data["tri_uv"], data["links"][:, :3].tolist(), extra=True)
         if quads is not None:
             data["faces"], data["face_uv"], bend, long = quads
-            more = topology.extra_links(data["faces"], data["links"], bend, long)
-            less = topology.missing_links(data["faces"], data["links"], bend, long)
-            if more:
-                notes.append(Info(f"{block['part_name'] or f'part {i}'}: {len(more)} links its faces do not give are kept, "
-                             f"each between its own two particles"))
-            if less:
-                notes.append(Info(f"{block['part_name'] or f'part {i}'}: {len(less)} links its faces would give are not in "
-                             f"its file, and stay out"))
             data["editable"] = True
             data["tri_flags"] = [x or 0 for x in topology.carry_flags(
                 data["tris"].tolist(), f["tri_flags"][tri_keep],
@@ -2564,9 +2551,6 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
                 group = props.group_of(obj)
             else:
                 props.put_in_group(obj, group)
-        if pieces:
-            notes.append(Info(f"{block['part_name'] or f'part {i}'}: {len(pieces)} pieces of cloth, each a Part of "
-                              f"Part Group {group.name if group else ''}"))
     _keep_capsules(coll, arm, f["caps"], by_hash, notes)
     _keep_shapes(coll, arm, f, by_hash, notes)
     _keep_welds(coll, f, notes)                       # after the collisions: the chain editor's order
@@ -2578,23 +2562,9 @@ def import_keep(path: str, mesh_coll=None) -> tuple:
     if is_re4 and f["vertex"] is not None:
         _rebuild_drive_re4(props.header(coll), f, path, notes)
     elif f.get("vertex"):
-        J, S, V, L, _ = f["vertex"]
-        notes.append(Info(f"It drives {J} of {V} mesh vertices ({L} LODs) directly: the file's bindings are kept until "
-                     f"it is written again from its Parts, then bound again from the exported .mesh"))
         _rebuild_drive(props.header(coll).ree_gpuc_header, f, path, notes)
-    if fixed:
-        notes.append(Info(f"{', '.join(fixed)}: its particles and faces cannot be edited (its links are not the ones its "
-                     f"faces give)"))
-    if lods:
-        notes.append(Info("Its particles and faces cannot be edited, its skin weights can: it holds interpolations and "
-                     "restrictions, which a file written again from its Parts would lose"))
     if is_re4:
-        notes = [n for n in notes if n not in (NO_MESH,)]
-        if arm is None:
-            notes.append(Info("RE4 without the mesh collection: the skin bones are places in the mesh's bone list (#0, "
-                         "#1, ...); import with the mesh collection to add Parts, attach them to bones or edit "
-                         "its colliders"))
-        else:
+        if arm is not None:
             _keep_re4_colliders(coll, arm, re4.File(raw).records()["colliders"], notes)
         for obj, c in zip(cfg_objs, re4.File(raw).records()["configs"]):     # named as the file names them
             obj.name = c["name"]
@@ -2621,9 +2591,6 @@ def _keep_welds(coll, f, notes) -> list:
                        gp.tail_values(tails.most_common(1)[0][0]), types.most_common(1)[0][0])
         if len(tails) > 1 or len(types) > 1:
             mixed.append(obj.name)
-            if keeps_structure(coll):
-                notes.append(Info(f"{obj.name}: its links have {len(tails)} tails, {len(types)} types: the commonest "
-                             f"shown, each written as the file has it until edited"))
     return mixed
 
 
@@ -3148,7 +3115,7 @@ def import_attach(path: str, mesh_coll, force: bool = False) -> tuple:
     if len(left) == len(objs):
         return coll, [f"{NOT_ATTACHED}{'; '.join(left[:2])}"
                       f"{f' and {len(left) - 2} more' if len(left) > 2 else ''}): its Parts stay as in the file"] + notes
-    notes = [Info(f"Attached, changed: {c}") for c in changed] + [f"{NOT_ATTACHED_PART}{why}" for why in left] + notes
+    notes = [f"Attached, changed: {c}" for c in changed] + [f"{NOT_ATTACHED_PART}{why}" for why in left] + notes
     return coll, list(dict.fromkeys(notes))
 
 
@@ -3223,16 +3190,10 @@ def _rebuild_generated(path: str, mesh_coll, force: bool = False) -> tuple:
         d["rest_offset"] = (f["pos"][mine] @ to_arm[:3, :3].T + to_arm[:3, 3]) - d["base_co"]   # the file's rest pose
         canon.store(obj, d)
         canon.write_groups(obj)
-        far = float(np.linalg.norm(d["rest_offset"], axis=1).max())
-        if far > 1e-3:
-            notes.append(Info(f"part {i}: particles kept up to {far * 1000:.1f} mm off their bones, as rest offsets"))
         default = [common.get(s, (0.0, 1.0, 1.0, 1.0)) for s in gp.SHAPES]
-        own = canon.set_overrides(obj, canon.recipe(obj), [gp.tail_values(links[(int(a), int(b), int(t))])
-                                                           for a, b, t, _ in gl], default)
+        canon.set_overrides(obj, canon.recipe(obj), [gp.tail_values(links[(int(a), int(b), int(t))])
+                                                     for a, b, t, _ in gl], default)
         canon.rebake(obj)
-        if own:
-            notes.append(Info(f"part {i}: {own} links keep their own tails from the file (setting a link shape gives "
-                         f"all its links that tail)"))
     _keep_capsules(coll, arm, f["caps"], by_hash, notes)
     _keep_shapes(coll, arm, f, by_hash, notes)
     for name in _keep_welds(coll, f, notes):         # after the collisions: the chain editor's order
@@ -3251,7 +3212,7 @@ def _rebuild_generated(path: str, mesh_coll, force: bool = False) -> tuple:
         _remove_cloth(coll)
         return keep("; ".join(changed[:2]) + (f" and {len(changed) - 2} more" if len(changed) > 2 else ""))
     if changed:
-        notes = [Info(f"Attached, changed: {c}") for c in changed] + notes
+        notes = [f"Attached, changed: {c}" for c in changed] + notes
     return coll, list(dict.fromkeys(notes))
 
 
@@ -3268,18 +3229,14 @@ def _rebuild_drive(h, f, path, notes) -> None:
         pos, _, _ = mesh_file_vertices(mesh)
         if len(pos) != V:
             raise ExportError(f"it has {len(pos)} vertices, the .gpuc drives a mesh of {V}")
-    except ExportError as e:
-        notes.append(Info(f"Drive Distance left at {h.drive_distance * 100:.1f} cm: {e}"))
-        return
+    except ExportError:
+        return                                        # no .mesh to part the vertices by: Drive Distance stays
     near = vertex_drive.distances(pos, vertex_drive.tri_frames(f["pos"], f["tris"])).min(1)
     drv = out >= 0
     inside, outside = near[drv].max(initial=0.0), near[~drv].min(initial=np.inf)
     if inside < outside:
         h.drive_distance = float(min((inside + outside) / 2, inside + 0.01))
     else:
-        notes.append(Info(f"No one Drive Distance gives the file's driven vertices ({int(drv.sum())}): its vertices "
-                     f"{inside * 100:.2f} cm and {outside * 100:.2f} cm from the cloth differ in it; pick them on a "
-                     f"reference mesh (Vertex Selection: Reference Mesh)"))
         h.drive_distance = float(inside + 1e-4)
 
 
@@ -3304,9 +3261,8 @@ def _rebuild_drive_re4(head, f, path, notes) -> None:
         pos = pos[lod_of == 0]
         if len(driven) and driven.max() >= len(pos):
             raise ExportError(f"its LOD0 has {len(pos)} vertices, the .gpuc drives vertex {int(driven.max())}")
-    except ExportError as e:
-        notes.append(Info(f"Drive Distance left at {h.drive_distance * 100:.1f} cm: {e}"))
-        return
+    except ExportError:
+        return                                        # no .mesh to part the vertices by: Drive Distance stays
     near = vertex_drive.distances(pos, vertex_drive.tri_frames(f["pos"], f["tris"])).min(1)
     drv = np.zeros(len(pos), bool)
     drv[driven] = True
@@ -3314,9 +3270,6 @@ def _rebuild_drive_re4(head, f, path, notes) -> None:
     if inside < outside:
         h.drive_distance = float(min((inside + outside) / 2, inside + 0.01))
     else:
-        notes.append(Info(f"No one Drive Distance gives the file's driven vertices ({int(drv.sum())}): its vertices "
-                     f"{inside * 100:.2f} cm and {outside * 100:.2f} cm from the cloth differ in it; pick them on a "
-                     f"reference mesh (Vertex Selection: Reference Mesh)"))
         h.drive_distance = float(inside + 1e-4)
 
 
@@ -3430,11 +3383,6 @@ def update_existing(path: str, coll, mesh_coll=None) -> list:
             d["tails"] = np.array([gp.tail_values(t) for a, b, _, t in f["links"] if a in inside and b in inside],
                                   np.float32).reshape(-1, 4)
             d["own"] = np.ones(len(d["tails"]), bool)  # the file's tails
-        else:
-            spread = [s for s, n in _tail_spread(f, sel).items() if n > 1]
-            if spread:
-                notes.append(Info(f"{obj.name}: the file's {', '.join(spread)} links have more than one tail: the commonest "
-                             f"taken"))
         canon.store(obj, d)
         canon.write_groups(obj)
     roots = by_name(rt for rt in collision.roots(bpy.context.scene) if rt.name in coll.all_objects)
@@ -3478,15 +3426,3 @@ def _update_welds(coll, f, pairs, notes) -> None:
         w.k, w.k2, w.lo, w.hi, w.link_type = k, k2, lo, min(hi, props.HI_MAX), types.most_common(1)[0][0]
         if weld.EDITED_KEY in obj.keys():
             del obj[weld.EDITED_KEY]
-        if (len(tails) > 1 or len(types) > 1) and not keeps_structure(coll):
-            notes.append(Info(f"{obj.name}: the file's links have more than one tail or type: the commonest taken"))
-
-
-def _tail_spread(f, sel) -> dict:
-    """Count the distinct tails per link shape within a part."""
-    first, n = int(sel[0]), len(sel)
-    seen = collections.defaultdict(set)
-    for a, b, t, tail in f["links"]:
-        if first <= a < first + n and first <= b < first + n:      # not the welds joining it to another
-            seen[grid.SHAPES[_shape(t, a, b, f["pos"])].lower()].add(tail)
-    return {s: len(v) for s, v in seen.items()}
