@@ -1,5 +1,20 @@
 # Change Log
 
+## Unreleased
+
+### New
+- **RE4 chain ends without weights** — an RE4 cloth now exports when the last bones of a chain have no weights in the mesh; their particles follow the bone above.
+
+### Changed
+- **Driven Bones** — Skin Bones no longer drives the body's bones (spine, limbs, neck), so a Part from Mesh works without listing its bones.
+- **Fewer refusals** — edits in Edit Mode are tidied instead of undone, the export picks a setting that works instead of stopping, and tools use what they can of the selection.
+- **Greyed-out buttons** — a button that cannot act is greyed out, its tooltip saying why, instead of failing when clicked.
+- **Fewer messages** — tools no longer report what they just did, and imports and exports show only problems.
+
+### Fixed
+- **Error messages** — a few cases that showed a Python traceback now say what to change, and some problems no longer show another problem's fix.
+- **RE4 joints at rest** — joints driven by an edited RE4 cloth no longer shift slightly at rest.
+
 ## 1.0.0
 
 **Scenes saved with 0.x are not read: import their .gpuc files again.**
@@ -14,7 +29,6 @@
 - **Drive Mesh Vertices** — a Header setting: the cloth moves the mesh's vertices near it directly instead of its bones. Experimental for Wilds and RE9.
 - **Reference Mesh** — pick the vertices the cloth drives on the exported `.mesh`, imported as it is ("Import Reference Mesh", GPUC: Driven Vertices panel); the picks carry over when it is imported again.
 - **RE4 cloth from bones** — a cloth created for RE4 now exports for RE4, driving joints or LOD0's vertices.
-- **RE4 chain ends without weights** — a Part's bones with no weights in the mesh, such as chain ends, no longer stop an RE4 export when a bone above them in the Part has weights: their particles skin to that bone, which they drive, and the bones follow it.
 - **RE4 collision planes** — Collision From Bones adds a Plane for RE4 cloth; spheres are written as spheres.
 - **Force Export** — in the export dialog: exports without a matching `.mesh`, the joints taken from the scene's weights.
 - **Edit imported Parts** — move, add, remove and reconnect particles of an imported cloth in Edit Mode, cut slits and repaint its skin; the export writes the file again from the Parts. Works on game files whose parts do not attach to bones. **Import a cloth again to edit it if an earlier version imported it.**
@@ -27,7 +41,7 @@
 - **Part Groups** — each part block is a Part Group holding its settings, with one or more Parts in it; Parts move between Groups, and empty Groups are kept but not written.
 - **Parts of several pieces** — a game file's part made of several pieces of cloth imports as one Part per piece in one Part Group, and each piece attaches to its bones on its own.
 - **Stiffness presets** — the four link shapes' stiffness saved and applied to a Part's overall stiffness or to selected links; the built-in ones are listed with them.
-- **Named problems** — a failed export, import or tool whose message needs more explanation names its problem and shows what it means and how to fix it; other messages say how to fix them themselves; the Part panel shows the fix under a Part's problem. General Tools groups its tools under Parts and Mesh.
+- **Named problems** — a failed export, import or tool names its problem and shows what it means and how to fix it; the Part panel shows the fix under a Part's problem. General Tools groups its tools under Parts and Mesh.
 - **Anchors** — particles remember where they sit on the mesh; Check and the export say when the mesh moved under them, and Refit to Mesh moves them with it.
 - **Editing files that drive mesh vertices** — their Parts can be edited, follow their bones and fit to a mesh; written again from the Parts, the vertices are bound again from the exported `.mesh`. Drive can also be changed on an imported cloth.
 - **Non-manifold Parts** — an edge may have more than two faces (a flap on a sheet), and game files whose quads fold over one diagonal (Onimusha's capes) can be edited.
@@ -43,7 +57,7 @@
 - **Export in a pose** — particles are written where the current pose carries them, as RE Mesh Editor writes the mesh, so a cloth exported with its posed mesh still fits it.
 - **Imported cloths in another game** — a Wilds, RE9 or Onimusha file kept as imported exports for the other two.
 - **Part from Mesh** — make a Part from any mesh with a UV map and bone weights; it exports and edits like an imported one.
-- **Driven Bones** — a Part setting: drive every bone it is skinned to but the body's, or only the bones listed. A Part from Mesh no longer starts with an empty list.
+- **Driven Bones** — a Part setting: drive every bone it is skinned to, or only the bones listed.
 - **New Parts in imported cloths** — add Parts made from bones to an imported Wilds, RE9 or Onimusha cloth; bones its file does not drive are driven From Mesh.
 - **Edit as Mesh** — a Part made from bones becomes an editable mesh, as an imported Part is, and exports as before; Regenerate from Bones goes back.
 - **Normalize Skin** — in the Part panel of an editable Part: each particle keeps at most the game's number of bones, summing to 1, as the export writes them. The Part now follows the pose, and Blender's Normalize leaves its value groups alone.
@@ -63,12 +77,6 @@
 - **Presets** — GPUC: Presets keeps Header, Config and Part presets; Part presets no longer hold the link stiffness, and Collision, Weld and preview presets are gone.
 - **Draw Through** — particles and links can now be drawn through other meshes but not through the cloth's own near side (the default), so a sleeve no longer shows its far side and a bend link shows on the concave side only; Everything and Nothing remain.
 - **Preview Simulation** — hidden in Edit Mode unless it is running.
-- **Import and export messages** — the notes that came with every import or export are gone; an import tells only of problems, as warnings, and of the Parts that did not attach.
-- **Export settings that cannot apply** — the export picks the one that can instead of stopping: Joint Indices From Mesh when new Parts drive bones the file does not (As Imported when the file's bones are unknown), the `.mesh` of the export's game when several lie beside the `.gpuc`, and Drive Distance when no imported file's vertices are kept. RE4 cloths may keep several Parts in one Part Group.
-- **Edit Mode changes** — faces of more than 4 corners are split into triangles, particles on no face and faces on another's corners are removed, and new particles without skin weights take their neighbours', instead of the change being undone. Painted skin ignores vertex groups that are no bones, and a particle whose weights were all wiped keeps its last.
-- **Tools that refused what they could use** — Move to Part Group moves the selected Parts of the active Part's cloth, Refit to Mesh passes over Parts with no anchors or that cannot move, Create Part From Parent Bones passes over a selected bone below another, a stiffness preset name already taken gets a number, and characters a file name cannot hold become "_" in preset names.
-- **Buttons that cannot act** — are greyed out, the reason in their tooltip, instead of refusing when clicked: Create Part from bones on an RE4 cloth imported without its mesh, Collision From Bones with no bone or too many for a capsule, Select Particles with every Part hidden, Set on Selected and Paint with a value RE4 lacks, Follow Bones on a Part that keeps its file's places, Attach to Bones on a Part whose particles or faces were edited, Import Reference Mesh with no cloth, link editing on a Part it cannot edit, Add Link without two particles, Weld Parts on Parts it cannot weld, Apply to Selected with no object for the preset, and Refit to Mesh with nothing anchored.
-- **Tool messages** — a tool that did what it says no longer reports it (counts, names, sizes); it speaks only when something was left out or nothing changed.
 
 ### Fixed
 - **Link shapes of Parts made from a mesh** — links down the cloth are now Vertical and links across it Ring, also for links added by editing it in Edit Mode; nearly all were Ring, so the cloth stretched down its length. **Make such Parts from their mesh again.**
@@ -80,9 +88,6 @@
 - **Select Part Bones** — no longer fails with an error when the active Part does not follow its bones; it then selects the Part's skin bones.
 - **Too many skin bones for RE9** — the export says how many bones skin the cloth and that RE9 files take 256, instead of "skin index out of range".
 - **Collision planes and spheres of some game files** — they were read as other data: they now import, and an exported cloth keeps them.
-- **Edit Mode changes a Part cannot take** — they are no longer undone silently: a popup says why, and the Part panel shows it as an error.
-- **Regenerate and Drive Mesh Vertices** — a Part with degenerate faces, or a cloth with too many triangles to drive mesh vertices, gives an error saying what to change instead of a Python traceback.
-- **Problem explanations** — a broken RE4 file, a stiffness preset that cannot be read, a Part without an armature or a missing reference mesh no longer get another problem's explanation and fix.
 
 ## 0.4.1
 
