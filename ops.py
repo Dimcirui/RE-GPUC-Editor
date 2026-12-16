@@ -336,6 +336,8 @@ class REE_GPUC_OT_create_header(bpy.types.Operator):
                                                "for ch03_039_0012.mesh")
     armature: bpy.props.StringProperty(name="Armature")
     game: bpy.props.EnumProperty(name="Game", items=props.GAMES, description="The game the .gpuc is for")
+    drive: bpy.props.EnumProperty(name="Drive", items=props.DRIVE_MODES, default="JOINTS",
+                                  description="What the file drives: the mesh's joints, or its vertices directly")
 
     def invoke(self, context, event):
         self.name, self.armature = suggest(context)
@@ -347,6 +349,8 @@ class REE_GPUC_OT_create_header(bpy.types.Operator):
     def draw(self, context):
         col = self.layout.column()
         col.prop(self, "game")
+        if self.game in props.VERTEX_DRIVE_GAMES:
+            col.prop(self, "drive")
         col.prop(self, "name")
         col.prop_search(self, "armature", bpy.data, "objects")
 
@@ -354,7 +358,33 @@ class REE_GPUC_OT_create_header(bpy.types.Operator):
         arm = bpy.data.objects.get(self.armature)
         if arm is None or arm.type != "ARMATURE":
             return refused(self, "Choose the armature the cloth is on")
-        _settings(context).target = generate.new_collection(self.name, arm, self.game)
+        coll = generate.new_collection(self.name, arm, self.game)
+        if self.game in props.VERTEX_DRIVE_GAMES:
+            props.header(coll).ree_gpuc_header.drive_mode = self.drive
+        _settings(context).target = coll
+        return {"FINISHED"}
+
+
+class REE_GPUC_OT_locate(bpy.types.Operator):
+    """Select this object and make it the active one"""
+    bl_idname = "ree_gpuc.locate"
+    bl_label = "Locate"
+    bl_options = {"REGISTER", "UNDO"}
+
+    name: bpy.props.StringProperty(options={"HIDDEN", "SKIP_SAVE"})
+
+    @classmethod
+    def poll(cls, context):
+        return context.view_layer is not None
+
+    def execute(self, context):
+        obj = bpy.data.objects.get(self.name)
+        if obj is None or obj.name not in context.view_layer.objects:
+            return refused(self, f"{self.name} is not in this view layer")
+        if context.mode != "OBJECT":
+            bpy.ops.object.mode_set(mode="OBJECT")
+        obj.hide_set(False)
+        _select_only(context, obj)
         return {"FINISHED"}
 
 
@@ -1981,7 +2011,7 @@ class REE_GPUC_OT_drive_spread_lods(bpy.types.Operator):
 
 CLASSES = (REE_GPUC_OT_import, REE_GPUC_FH_import, REE_GPUC_OT_export, REE_GPUC_OT_create_header, REE_GPUC_OT_new_config,
            REE_GPUC_OT_move_to_group, REE_GPUC_OT_new_group,
-           REE_GPUC_OT_check, REE_GPUC_OT_part_from_parents,
+           REE_GPUC_OT_check, REE_GPUC_OT_locate, REE_GPUC_OT_part_from_parents,
            REE_GPUC_OT_part_from_selected, REE_GPUC_OT_regenerate_part, REE_GPUC_OT_select_part_bones,
            REE_GPUC_OT_add_collider, REE_GPUC_OT_remove_collider, REE_GPUC_OT_collider_from_bones, REE_GPUC_OT_copy, REE_GPUC_OT_paste,
            REE_GPUC_OT_set_bits, REE_GPUC_OT_curve_key_add, REE_GPUC_OT_curve_key_remove, REE_GPUC_OT_curve_sort,

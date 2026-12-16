@@ -932,6 +932,10 @@ def _poll_target_config(self, obj):
     return is_config(obj) and (self.target is None or obj.name in self.target.all_objects)
 
 
+def _poll_target_part(self, obj):
+    return (is_part(obj) or is_group(obj)) and (self.target is None or obj.name in self.target.all_objects)
+
+
 _ALL_FIELDS = [(*item, i) for i, item in enumerate(PARTICLE_COLOURS[1:])]
 _RE4_FIELDS = [item for item in _ALL_FIELDS if item[0] in re4.PARTICLE_VALUES]
 
@@ -1009,6 +1013,11 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
                               description="The active Config's (or the active Part's Config's) two curves in the "
                                           "corner of the 3D view")
     collider_kind: EnumProperty(name="Collision Shape", items=_COLLIDER_KINDS)
+    settings_config: PointerProperty(name="Config", type=bpy.types.Object, poll=_poll_target_config,
+                                     description="The Config the Settings tab shows; follows the active object")
+    settings_part: PointerProperty(name="Part", type=bpy.types.Object, poll=_poll_target_part,
+                                   description="The Part or Part Group the Settings tab shows; follows the active "
+                                               "object")
     settings_tab: EnumProperty(name="Settings", default="FILE",
                                items=[("FILE", "File", "What the whole file is for and what it drives"),
                                       ("HEADER", "Header", "The values of the file's header"),
@@ -1182,6 +1191,25 @@ CLASSES = (REE_GPUC_Header, REE_GPUC_Capsule, REE_GPUC_Plane, REE_GPUC_Key, REE_
 
 
 @bpy.app.handlers.persistent
+def _follow_active(scene, depsgraph):
+    """The Settings tabs follow the active object: a Config, or a Part or Part Group and its Config."""
+    view = bpy.context.view_layer
+    obj = view.objects.active if view is not None else None
+    s = scene.ree_gpuc
+    if obj is None or s.target is None or obj.name not in s.target.all_objects:
+        return
+    if is_config(obj):
+        if s.settings_config != obj:
+            s.settings_config = obj
+    elif is_part(obj) or is_group(obj):
+        if s.settings_part != obj:
+            s.settings_part = obj
+        cfg = obj.ree_gpuc_part.config
+        if cfg is not None and s.settings_config != cfg:
+            s.settings_config = cfg
+
+
+@bpy.app.handlers.persistent
 def _own_driven(*_):
     """Give every cloth of a scene saved before Driven Bones was the cloth's its own (``canon.own_driven``)."""
     from . import canon
@@ -1207,12 +1235,15 @@ def register():
     bpy.types.Scene.ree_gpuc_sim = PointerProperty(type=REE_GPUC_Sim)
     bpy.types.Collection.ree_gpuc_cloth = PointerProperty(type=REE_GPUC_Cloth)
     bpy.app.handlers.load_post.append(_own_driven)
+    bpy.app.handlers.depsgraph_update_post.append(_follow_active)
     bpy.app.timers.register(lambda: _own_driven() and None, first_interval=0.1)    # the file already open
 
 
 def unregister():
     if _own_driven in bpy.app.handlers.load_post:
         bpy.app.handlers.load_post.remove(_own_driven)
+    if _follow_active in bpy.app.handlers.depsgraph_update_post:
+        bpy.app.handlers.depsgraph_update_post.remove(_follow_active)
     del bpy.types.Collection.ree_gpuc_cloth
     del bpy.types.Scene.ree_gpuc_sim
     del bpy.types.Object.ree_gpuc_force

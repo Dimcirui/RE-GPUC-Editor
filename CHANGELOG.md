@@ -12,6 +12,8 @@
 - **Sidebar in working order** — Cloth, Settings (File, Header, Config and Part tabs, the same as the Object properties), Proxy Mesh, Particles & Constraints, Collision, Preview, Display and Presets, shown in every mode; each particle value has its own row, and buttons for another mode are greyed with the reason in their tooltip.
 - **Chains of different lengths** — a Part made from bones lines its chains up by height, so a chain that begins lower or has more bones than its neighbours no longer pulls the faces aslant.
 - **Driven Bones** — one setting for the whole cloth (Settings > File), as the file drives each joint from every Part; Skin Bones no longer drives the body's bones (spine, limbs, neck), so a Part from Mesh works without listing its bones.
+- **Create** — asks whether the new cloth drives joints or mesh vertices.
+- **Settings tabs** — Config and Part each have a dropdown to pick another and a button that selects it; they follow the active object.
 - **Header names** — a Header is named after what its file drives, `GPUC_HEADER [Joints] …` or `GPUC_HEADER [Vertices] …`.
 - **Fewer refusals** — edits in Edit Mode are tidied instead of undone, the export picks a setting that works instead of stopping, and tools use what they can of the selection.
 - **Greyed-out buttons** — a button that cannot act is greyed out, its tooltip saying why, instead of failing when clicked.

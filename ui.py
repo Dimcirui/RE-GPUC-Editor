@@ -56,24 +56,31 @@ class REE_GPUC_PT_cloth(_Sidebar, bpy.types.Panel):
         row.operator("ree_gpuc.new_config", text="", icon="ADD")
 
 
-def _settings_part(context):
-    """The Part or Part Group the Settings tab shows: the active one, else the first selected."""
+def _settings_part(context, s):
+    """The Part or Part Group the Settings tab shows: the one chosen, else the active one."""
+    if s.settings_part is not None and s.target is not None and s.settings_part.name in s.target.all_objects:
+        return s.settings_part
     obj = context.active_object
-    if props.is_part(obj) or props.is_group(obj):
-        return obj
-    return next((o for o in getattr(context, "selected_objects", ()) if props.is_part(o) or props.is_group(o)),
-                None)
+    return obj if props.is_part(obj) or props.is_group(obj) else None
 
 
 def _settings_config(context, s):
-    """The Config the Settings tab shows: the active one, the active Part's, else the one for new Parts."""
-    obj = context.active_object
-    if props.is_config(obj):
-        return obj
-    part = _settings_part(context)
+    """The Config the Settings tab shows: the one chosen, else the active Part's, else the one for new Parts."""
+    if s.settings_config is not None and s.target is not None and s.settings_config.name in s.target.all_objects:
+        return s.settings_config
+    part = _settings_part(context, s)
     if part is not None and part.ree_gpuc_part.config is not None:
         return part.ree_gpuc_part.config
     return s.config or (props.configs(s.target) or [None])[0]
+
+
+def _chooser(layout, s, prop, obj):
+    """A dropdown of the Settings tab's object and a button that selects it."""
+    row = layout.row(align=True)
+    row.prop(s, prop, text="")
+    sub = row.row(align=True)
+    sub.enabled = obj is not None
+    sub.operator("ree_gpuc.locate", text="", icon="RESTRICT_SELECT_OFF").name = obj.name if obj else ""
 
 
 class REE_GPUC_PT_settings(_Sidebar, bpy.types.Panel):
@@ -94,20 +101,20 @@ class REE_GPUC_PT_settings(_Sidebar, bpy.types.Panel):
                 draw_header(layout, head)
         elif s.settings_tab == "CONFIG":
             cfg = _settings_config(context, s)
+            _chooser(layout, s, "settings_config", cfg)
             if cfg is None:
-                layout.label(text="The cloth has no Config")
                 return
-            users = [g for g in props.parts(s.target) if g.ree_gpuc_part.config == cfg]
-            layout.label(text=f"{cfg.name} · {len(users)} Parts", icon="PROPERTIES")
+            users = [o for o in props.parts(s.target) if (props.group_of(o) or o).ree_gpuc_part.config == cfg]
+            layout.label(text=f"Used by {len(users)} Parts")
             draw_config(layout, context, cfg)
         else:
-            obj = _settings_part(context)
+            obj = _settings_part(context, s)
+            _chooser(layout, s, "settings_part", obj)
             if obj is None:
-                layout.label(text="Select a Part")
-            elif props.is_group(obj):
+                return
+            if props.is_group(obj):
                 draw_group(layout, context, obj)
             else:
-                layout.label(text=obj.name, icon="MESH_DATA")
                 draw_part(layout, context, obj)
 
 
@@ -421,7 +428,6 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
     KIND = staticmethod(props.is_header)
 
     def draw(self, context):
-        draw_file(self.layout, context, context.object)
         draw_header(self.layout, context.object)
 
 
