@@ -20,6 +20,7 @@
 - **Fewer messages** — tools no longer report what they just did, and imports and exports show only problems.
 
 ### Fixed
+- **Export file name** — a `.mesh` dropped into the export's file browser names the `.gpuc` after it, beside it, and is the mesh the export reads; a name typed with another ending gets `.gpuc` and the game's version.
 - **Error messages** — a few cases that showed a Python traceback now say what to change, and some problems no longer show another problem's fix.
 - **RE4 joints at rest** — joints driven by an edited RE4 cloth no longer shift slightly at rest.
 

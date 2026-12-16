@@ -1,6 +1,7 @@
 """Operators that import, export and edit GPUC cloth, and the msgbus hooks that make the active cloth and Config
 follow the selection."""
 import os
+import re
 import struct
 
 import bmesh
@@ -249,6 +250,23 @@ class REE_GPUC_OT_export(bpy.types.Operator, ExportHelper):
         self.joint_indices = "FILE" if fileio.keeps_structure(target) else "MESH"
         return super().invoke(context, event)
 
+    def check(self, context):
+        """Name the file ``<name>.gpuc<game>``: a dropped ``<name>.mesh.<version>`` gives its name and is the mesh
+        the export reads."""
+        folder, name = os.path.split(self.filepath)
+        name = re.sub(r"\.\d+$", "", name)
+        kind = re.search(r"\.(gpuc|mesh)$", name, re.I)
+        if kind is not None:
+            name = name[:kind.start()]
+        changed = False
+        if kind is not None and kind.group(1).lower() == "mesh" and os.path.isfile(self.filepath) \
+                and self.mesh_file != self.filepath:
+            self.mesh_file, changed = self.filepath, True
+        want = os.path.join(folder, f"{name}.gpuc{self.filename_ext}")
+        if want != self.filepath:
+            self.filepath, changed = want, True
+        return changed
+
     def draw(self, context):
         layout = self.layout
         layout.label(text="Game:")
@@ -281,6 +299,7 @@ class REE_GPUC_OT_export(bpy.types.Operator, ExportHelper):
         layout.prop_search(self, "mesh_collection", bpy.data, "collections")
 
     def execute(self, context):
+        self.check(context)
         coll = bpy.data.collections.get(self.target_collection)
         if coll is None or not props.is_gpuc_collection(coll):
             return refused(self, "Choose the GPUC collection to export")
