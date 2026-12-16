@@ -1,6 +1,6 @@
 # Change Log
 
-## Unreleased
+## 1.1.0
 
 ### New
 - **Generate Proxy over Mesh** — makes a low-poly Part over a game mesh's selected faces: a grid on a skirt's, coat's or cape's outside, middle or inside, skinned with the mesh's weights.

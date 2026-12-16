@@ -1,7 +1,7 @@
 schema_version = "1.0.0"
 
 id = "re_gpuc_editor"
-version = "1.0.0"
+version = "1.1.0"
 name = "RE GPUC Editor"
 tagline = "Edit Wilds, RE9, Onimusha and RE4 GPU cloth"
 maintainer = "Dimcirui"
