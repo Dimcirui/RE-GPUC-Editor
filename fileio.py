@@ -662,8 +662,7 @@ def import_reference(path: str) -> tuple:
         raise ExportError(f"{os.path.basename(path)} did not import vertex for vertex: {why}")
     coll[REFERENCE_KEY] = path
     coll.name = f"{os.path.basename(path).split('.mesh')[0]} (GPUC reference)"
-    return coll, [f"Imported {os.path.basename(path)} as the reference mesh: {len(runs)} submeshes, "
-                  f"{len({k[0] for k in runs})} LODs"]
+    return coll, []
 
 
 def check_reference(coll, path: str) -> list:

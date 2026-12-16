@@ -249,8 +249,7 @@ class REE_GPUC_OT_weld_parts(bpy.types.Operator):
         if not shared_pairs(later, earlier):
             return refused(self, f"{later.name} and {earlier.name} share no bone: a weld joins each bone's particle "
                                  f"on both")
-        obj = new(coll, later, earlier)
-        self.report({"INFO"}, f"{obj.name}: {len(pairs(obj))} welded particle pairs")
+        new(coll, later, earlier)
         return {"FINISHED"}
 
 

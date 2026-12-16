@@ -194,7 +194,6 @@ class REE_GPUC_OT_link_stiffness(_EditOp, bpy.types.Operator):
         canon.set_own(obj, idx, np.tile((self.k, self.k2, self.lo, self.hi), (len(idx), 1)))
         finish(obj)
         _redraw(context)
-        self.report({"INFO"}, f"{len(idx)} links have a stiffness of their own")
         return {"FINISHED"}
 
 
@@ -208,7 +207,6 @@ class REE_GPUC_OT_link_follow(_EditOp, bpy.types.Operator):
         canon.follow(obj, idx)
         finish(obj)
         _redraw(context)
-        self.report({"INFO"}, f"{len(idx)} links follow their shape's overall stiffness")
         return {"FINISHED"}
 
 
@@ -233,7 +231,6 @@ class REE_GPUC_OT_link_apply_preset(_EditOp, bpy.types.Operator):
         canon.set_own(obj, idx, tails[canon.links(d)[idx, 3]])
         finish(obj)
         _redraw(context)
-        self.report({"INFO"}, f"Applied the preset to {len(idx)} links")
         return {"FINISHED"}
 
 
@@ -258,7 +255,6 @@ class REE_GPUC_OT_link_remove(_EditOp, bpy.types.Operator):
             _store_links(obj, d, d["links"][keep], d["tails"][keep], d["own"][keep])
         finish(obj)
         _redraw(context)
-        self.report({"INFO"}, f"Removed {len(idx)} links")
         return {"FINISHED"}
 
 
@@ -297,7 +293,6 @@ class REE_GPUC_OT_link_add(_EditOp, bpy.types.Operator):
                          np.append(d["own"], False))
         finish(obj)
         _redraw(context)
-        self.report({"INFO"}, f"Added a {props.LINK_SHAPES[shape][1]} link")
         return {"FINISHED"}
 
 
@@ -319,7 +314,6 @@ class _SavePreset:
                 name = f"{self.preset_name} {k}"
             except (OSError, ValueError) as e:
                 return refused(self, f"The stiffness preset cannot be saved: {e}")
-        self.report({"INFO"}, f"Saved the stiffness preset {name}")
         return {"FINISHED"}
 
 
@@ -372,7 +366,6 @@ class REE_GPUC_OT_links_follow_all(bpy.types.Operator):
         canon.follow(obj, mine)
         from . import sim
         sim.invalidate(obj)
-        self.report({"INFO"}, f"All {len(mine)} {props.LINK_SHAPES[self.shape][1]} links take the overall stiffness")
         return {"FINISHED"}
 
 
@@ -405,7 +398,6 @@ class REE_GPUC_OT_stiffness_apply_overall(bpy.types.Operator):
                 t.k, t.k2, t.lo, t.hi = k, k2, lo, hi
                 t.conditional = k2 != 1.0
         sim.invalidate(obj)
-        self.report({"INFO"}, "Applied the stiffness preset to the overall stiffness")
         return {"FINISHED"}
 
 

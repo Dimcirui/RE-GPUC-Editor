@@ -284,7 +284,6 @@ class REE_GPUC_OT_save_preset(bpy.types.Operator):
             return refused(self, "Preset already exists; choose a new name or enable Overwrite existing preset")
         except (OSError, ValueError, TypeError) as e:
             return refused(self, f"Could not save preset: {e}")
-        self.report({"INFO"}, f"Saved preset: {path.stem}")
         return {"FINISHED"}
 
 
@@ -309,10 +308,9 @@ class REE_GPUC_OT_apply_preset(bpy.types.Operator):
         from .ops import refused
         s = context.scene.ree_gpuc_presets
         try:
-            count = apply(read(s.kind, context_game(s, context), s.preset), context.selected_objects, context.scene)
+            apply(read(s.kind, context_game(s, context), s.preset), context.selected_objects, context.scene)
         except (OSError, ValueError, TypeError, KeyError) as e:
             return refused(self, f"Could not apply preset: {e}")
-        self.report({"INFO"}, f"Applied preset to {count} matching objects")
         return {"FINISHED"}
 
 

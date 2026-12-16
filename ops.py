@@ -183,7 +183,6 @@ class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
         if not done:
             return {"CANCELLED"}
         context.scene["REEGpucLastImportedVersion"] = int(fileio.gp.ext_of_path(paths[-1])[1:])
-        self.report({"INFO"}, f"Imported {', '.join(done)} ({dict((m[0], m[1]) for m in IMPORT_MODES)[mode]})")
         return {"FINISHED"}
 
 
@@ -299,7 +298,6 @@ class REE_GPUC_OT_export(bpy.types.Operator, ExportHelper):
         written = props.header(coll).get(fileio.EXPORTED_KEY, self.filepath)    # renamed after a matching .mesh
         props.header(coll)[EXPORT_KEY] = written
         context.scene[EXPORT_KEY] = written
-        self.report({"INFO"}, f"Exported {os.path.basename(written)}")
         return {"FINISHED"}
 
 
@@ -418,7 +416,6 @@ class REE_GPUC_OT_move_to_group(bpy.types.Operator):
                 return refused(self, f"No Part Group {self.group}")
         for obj in moving:
             props.put_in_group(obj, group)
-        self.report({"INFO"}, f"{len(moving)} Parts in {group.name}, {len(props.group_parts(group))} in all")
         return {"FINISHED"}
 
 
@@ -437,8 +434,7 @@ class REE_GPUC_OT_new_group(bpy.types.Operator):
         from . import reference
         src = context.object
         name = generate.unique_name("GPUC_GROUP_", "_" + src.ree_gpuc_part.part_name)
-        group = props.new_group(reference.cloth_of(src), src.ree_gpuc_part.config, src, name)
-        self.report({"INFO"}, f"Added {group.name}")
+        props.new_group(reference.cloth_of(src), src.ree_gpuc_part.config, src, name)
         return {"FINISHED"}
 
 
@@ -580,10 +576,8 @@ class _PartOptions:
         if s.target is None:
             s.target = generate.new_collection(arm.name, arm)
         obj = generate.new_part(s.target, arm, lay, s.config)
-        text = f"{obj.name}: {lay['rows']} x {lay['cols']}, {'closed' if lay['closed'] else 'open'}"
         if self.project:
-            text += "; " + _project(self, obj)
-        self.report({"INFO"}, text)
+            _project(self, obj)
         return {"FINISHED"}
 
 
@@ -712,11 +706,8 @@ class REE_GPUC_OT_regenerate_part(bpy.types.Operator):
         except (generate.GenerateError, ValueError) as e:
             return refused(self, str(e))
         obj["ree_gpuc_check"] = "ok"
-        p = obj.ree_gpuc_part
-        text = f"{obj.name}: {p.rows} x {p.cols}"
         if self.project:
-            text += "; " + _project(self, obj)
-        self.report({"INFO"}, text)
+            _project(self, obj)
         return {"FINISHED"}
 
 
@@ -760,7 +751,6 @@ class REE_GPUC_OT_select_part_bones(bpy.types.Operator):
         first = canon.load(obj)["nodes"][0]
         if first in arm.data.bones:
             arm.data.bones.active = arm.data.bones[first]
-        self.report({"INFO"}, f"{len(nodes)} bones")
         return {"FINISHED"}
 
 
@@ -844,7 +834,6 @@ class REE_GPUC_OT_collider_from_bones(bpy.types.Operator):
         if s.collider_kind == "PLANE":
             for pb in sel:
                 collision.new_plane(s.target, arm, pb.name)
-            self.report({"INFO"}, f"{len(sel)} planes")
             return {"FINISHED"}
         zero, r = (0.0, 0.0, 0.0), self.radius
         if s.collider_kind == "SPHERE":
@@ -855,7 +844,6 @@ class REE_GPUC_OT_collider_from_bones(bpy.types.Operator):
             made = [(sel[0].name, zero, sel[1].name, zero)]
         for bone_a, off_a, bone_b, off_b in made:
             collision.new_capsule(s.target, arm, bone_a, off_a, r, bone_b, off_b, r, shape=s.collider_kind)
-        self.report({"INFO"}, f"{len(made)} collisions")
         return {"FINISHED"}
 
 
@@ -935,12 +923,9 @@ class REE_GPUC_OT_paste(bpy.types.Operator):
     def execute(self, context):
         clip = context.scene["ree_gpuc_clipboard"]
         values = clip["values"].to_dict()
-        done = 0
         for obj in context.selected_objects:
             if obj.get("TYPE") == clip["type"]:
                 _from_dict(getattr(obj, CLIP_GROUPS[clip["type"]]), values)
-                done += 1
-        self.report({"INFO"}, f"{done} objects")
         return {"FINISHED"}
 
 
@@ -1267,9 +1252,6 @@ class REE_GPUC_OT_part_shape(bpy.types.Operator):
             bpy.ops.object.mode_set(mode="EDIT")
             return refused(self, str(e))
         bpy.ops.object.mode_set(mode="EDIT")
-        after = canon.shape(canon.recipe(obj))
-        self.report({"INFO"}, f"{obj.name}: {len(after.slits)} slits, {len(after.mask)} faces left out, "
-                              f"{len(after)} particles")
         return {"FINISHED"}
 
 
@@ -1307,7 +1289,7 @@ class REE_GPUC_OT_set_value(bpy.types.Operator):
         s.colour_by = s.field
         if s.field == "sim_weight":
             value = min(max(value, 0.0), 1.0)
-        count, clipped = 0, []
+        clipped = []
         for obj in context.objects_in_mode:
             g = obj.vertex_groups.get(canon.group_name(s.field)) if props.is_part(obj) else None
             if g is None or not canon.has(obj):
@@ -1324,12 +1306,9 @@ class REE_GPUC_OT_set_value(bpy.types.Operator):
                     v[layer][g.index] = weight
             bmesh.update_edit_mesh(obj.data, loop_triangles=False, destructive=False)
             canon.set_values(obj, s.field, index, float(canon.to_value(obj, s.field, [weight])[0]))
-            count += len(index)
         if clipped:
-            self.report({"WARNING"}, f"{count} particles; clipped to the mapping range of {', '.join(clipped)}. "
-                                     "Widen the Part's range to allow this value")
-        else:
-            self.report({"INFO"}, f"{count} particles")
+            self.report({"WARNING"}, f"Clipped to the mapping range of {', '.join(clipped)}: widen the Part's range "
+                                     "to allow this value")
         return {"FINISHED"}
 
 
@@ -1410,7 +1389,6 @@ class REE_GPUC_OT_part_from_mesh(bpy.types.Operator):
             return refused(self, f"{src.name}: {e}")
         obj["ree_gpuc_notice"] = text
         _select_only(context, obj)
-        self.report({"INFO"}, text)
         return {"FINISHED"}
 
 
@@ -1531,7 +1509,6 @@ class REE_GPUC_OT_follow_bones(bpy.types.Operator):
             except ValueError as e:
                 return refused(self, f"{obj.name}: {e}")
             obj["ree_gpuc_check"] = "; ".join(generate.check(obj)) or "ok"
-        self.report({"INFO"}, f"{total} particles moved with their bones")
         return {"FINISHED"}
 
 
@@ -1566,7 +1543,7 @@ class REE_GPUC_OT_refit_to_mesh(_AnchorOp, bpy.types.Operator):
 
     def execute(self, context):
         from . import anchors
-        total, left, done = 0, [], 0
+        total, left = 0, []
         for obj in self._parts(context):                 # Parts with no anchors, or that cannot move, are passed over
             try:
                 moved = anchors.refit(obj)
@@ -1575,12 +1552,12 @@ class REE_GPUC_OT_refit_to_mesh(_AnchorOp, bpy.types.Operator):
                 continue
             if moved is None:
                 continue
-            total, done = total + moved, done + 1
+            total += moved
             obj["ree_gpuc_check"] = "; ".join(generate.check(obj) + anchors.problems(obj)) or "ok"
         if left and not total:
             return refused(self, "; ".join(left[:2]))
-        self.report({"WARNING"} if left else {"INFO"},
-                    f"{total} particles moved with the mesh" + (f"; not moved: {'; '.join(left[:2])}" if left else ""))
+        if left:
+            self.report({"WARNING"}, f"Not moved: {'; '.join(left[:2])}")
         return {"FINISHED"}
 
 
@@ -1598,7 +1575,9 @@ class REE_GPUC_OT_anchor_to_mesh(_AnchorOp, bpy.types.Operator):
             obj["ree_gpuc_check"] = "; ".join(generate.check(obj) + anchors.problems(obj)) or "ok"
         if not any(counts):
             return refused(self, "No particle lies within 10 cm of a mesh of the armature's mesh collection")
-        self.report({"INFO"}, f"{sum(counts)} particles anchored to the mesh")
+        left = sum(int(o[canon.KEY]["count"]) - n for o, n in zip(objs, counts) if n)
+        if left:
+            self.report({"WARNING"}, f"{left} particles lie over 10 cm from the mesh: not anchored")
         return {"FINISHED"}
 
 
@@ -1720,15 +1699,10 @@ class REE_GPUC_OT_normalize_skin(bpy.types.Operator):
             only = [v.index for v in me.vertices if v.select]
         elif obj.mode == "WEIGHT_PAINT" and me.use_paint_mask:
             only = sorted({i for p in me.polygons if p.select for i in p.vertices})
-        changed, removed, empty = structure.normalize_skin(obj, only)
+        empty = structure.normalize_skin(obj, only)[2]
         me.update()
-        slots = canon.load(obj)["skin"].shape[1]
-        text = f"Normalized {changed} particles"
-        if removed:
-            text += f"; removed {removed} weights beyond {slots} bones"
         if empty:
-            text += f"; {empty} particles have no skin weight: paint them in a bone's group"
-        self.report({"WARNING"} if empty else {"INFO"}, text)
+            self.report({"WARNING"}, f"{empty} particles have no skin weight: paint them in a bone's group")
         return {"FINISHED"}
 
 
@@ -1894,7 +1868,6 @@ class REE_GPUC_OT_drive_vertices(bpy.types.Operator):
         return context.mode == "EDIT_MESH" and bool(_reference_edit_objects(context))
 
     def execute(self, context):
-        total = 0
         for obj in _reference_edit_objects(context):
             bm = bmesh.from_edit_mesh(obj.data)
             vg = obj.vertex_groups.get(fileio.DRIVE_GROUP) or obj.vertex_groups.new(name=fileio.DRIVE_GROUP)
@@ -1908,10 +1881,8 @@ class REE_GPUC_OT_drive_vertices(bpy.types.Operator):
                     dv[k] = 1.0
                 elif v.select and k in dv:
                     del dv[k]
-                total += dv.get(k, 0.0) > 0
             bm.select_flush_mode()
             bmesh.update_edit_mesh(obj.data)
-        self.report({"INFO"}, f"{total} driven vertices in the edited meshes")
         return {"FINISHED"}
 
 
@@ -1944,7 +1915,6 @@ class REE_GPUC_OT_drive_select_near(bpy.types.Operator):
         except fileio.ExportError as e:
             return refused(self, str(e))
         frames = vertex_drive.tri_frames(pts, tris)
-        picked = 0
         for obj in objs:
             bm = bmesh.from_edit_mesh(obj.data)
             mat = np.array(obj.matrix_world, float)
@@ -1952,10 +1922,8 @@ class REE_GPUC_OT_drive_select_near(bpy.types.Operator):
             near = vertex_drive.distances(co, frames).min(1) < self.distance if len(co) else []
             for v, on in zip(bm.verts, near):
                 v.select_set(bool(on) or (self.extend and v.select))
-                picked += bool(on)
             bm.select_flush_mode()
             bmesh.update_edit_mesh(obj.data)
-        self.report({"INFO"}, f"{picked} vertices within {self.distance * 100:.1f} cm of {coll.name} selected")
         return {"FINISHED"}
 
 
@@ -1982,7 +1950,8 @@ class REE_GPUC_OT_drive_spread_lods(bpy.types.Operator):
         finally:
             if mode == "EDIT_MESH":
                 bpy.ops.object.mode_set(mode="EDIT")
-        self.report({"INFO"}, ", ".join(f"LOD{k} {n}" for k, n in sorted(done.items())) or "No later LOD")
+        if not done:
+            self.report({"INFO"}, "The reference mesh has no later LOD")
         return {"FINISHED"}
 
 
