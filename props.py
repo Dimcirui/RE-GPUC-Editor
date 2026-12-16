@@ -985,6 +985,11 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
                               description="The active Config's (or the active Part's Config's) two curves in the "
                                           "corner of the 3D view")
     collider_kind: EnumProperty(name="Collision Shape", items=_COLLIDER_KINDS)
+    settings_tab: EnumProperty(name="Settings", default="FILE",
+                               items=[("FILE", "File", "What the whole file is for and what it drives"),
+                                      ("HEADER", "Header", "The values of the file's header"),
+                                      ("CONFIG", "Config", "The active Config, or the active Part's"),
+                                      ("PART", "Part", "The active Part or Part Group")])
     test_collider_kind: EnumProperty(name="Collider", items=TEST_KINDS)
 
 

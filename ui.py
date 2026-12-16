@@ -19,13 +19,9 @@ def _split(layout):
 
 
 def _collections(layout, s):
-    """Draw the active cloth and the Reference CLSP stored on its header."""
+    """Draw the active cloth."""
     layout.label(text="Active GPUC Collection")
     layout.prop(s, "target", text="", icon="COLLECTION_COLOR_06")
-    h = props.header(s.target)
-    if h is not None and not props.is_re4(s.target):            # RE4 has no CLSP
-        layout.label(text="Reference CLSP Collection")
-        layout.prop(h.ree_gpuc_header, "reference_clsp", text="", icon="OUTLINER_COLLECTION")
 
 
 def _bits(layout, data, prop, target):
@@ -58,6 +54,61 @@ class REE_GPUC_PT_cloth(_Sidebar, bpy.types.Panel):
         row = layout.row(align=True)
         row.prop(s, "config", text="")
         row.operator("ree_gpuc.new_config", text="", icon="ADD")
+
+
+def _settings_part(context):
+    """The Part or Part Group the Settings tab shows: the active one, else the first selected."""
+    obj = context.active_object
+    if props.is_part(obj) or props.is_group(obj):
+        return obj
+    return next((o for o in getattr(context, "selected_objects", ()) if props.is_part(o) or props.is_group(o)),
+                None)
+
+
+def _settings_config(context, s):
+    """The Config the Settings tab shows: the active one, the active Part's, else the one for new Parts."""
+    obj = context.active_object
+    if props.is_config(obj):
+        return obj
+    part = _settings_part(context)
+    if part is not None and part.ree_gpuc_part.config is not None:
+        return part.ree_gpuc_part.config
+    return s.config or (props.configs(s.target) or [None])[0]
+
+
+class REE_GPUC_PT_settings(_Sidebar, bpy.types.Panel):
+    """The cloth's settings, one kind at a time; the same as the Object properties' GPUC panels."""
+    bl_label = "GPUC: Settings"
+
+    def draw(self, context):
+        s = context.scene.ree_gpuc
+        layout = self.layout
+        layout.row().prop(s, "settings_tab", expand=True)
+        head = props.header(s.target)
+        if s.settings_tab in {"FILE", "HEADER"}:
+            if head is None:
+                layout.label(text="No cloth chosen")
+            elif s.settings_tab == "FILE":
+                draw_file(layout, context, head)
+            else:
+                draw_header(layout, head)
+        elif s.settings_tab == "CONFIG":
+            cfg = _settings_config(context, s)
+            if cfg is None:
+                layout.label(text="The cloth has no Config")
+                return
+            users = [g for g in props.parts(s.target) if g.ree_gpuc_part.config == cfg]
+            layout.label(text=f"{cfg.name} · {len(users)} Parts", icon="PROPERTIES")
+            draw_config(layout, context, cfg)
+        else:
+            obj = _settings_part(context)
+            if obj is None:
+                layout.label(text="Select a Part")
+            elif props.is_group(obj):
+                draw_group(layout, context, obj)
+            else:
+                layout.label(text=obj.name, icon="MESH_DATA")
+                draw_part(layout, context, obj)
 
 
 class REE_GPUC_PT_proxy(_Sidebar, bpy.types.Panel):
@@ -370,52 +421,64 @@ class REE_GPUC_PT_object_header(_ObjectPanel, bpy.types.Panel):
     KIND = staticmethod(props.is_header)
 
     def draw(self, context):
-        from .modules import gpuc_params
-        h = context.object.ree_gpuc_header
-        col = _split(self.layout)
+        draw_file(self.layout, context, context.object)
+        draw_header(self.layout, context.object)
+
+
+def draw_file(layout, context, head) -> None:
+    """The settings of the whole file: game, what it drives and how, its mesh and reference collision."""
+    h = head.ree_gpuc_header
+    keep = "ree_gpuc_raw" in head.keys()
+    col = _split(layout)
+    sub = col.column()
+    sub.enabled = not keep                                     # an imported cloth: the game is the file's
+    sub.prop(h, "game")
+    if h.game in props.MESH_HASH_GAMES:
+        col.prop(h, "mesh_path")
+    if h.game != ".221108868":                                 # RE4 has no CLSP
+        col.prop(h, "reference_clsp")
+    if h.game in props.VERTEX_DRIVE_GAMES:
         sub = col.column()
-        sub.enabled = "ree_gpuc_raw" not in context.object.keys()     # an imported cloth: the game is the file's
-        sub.prop(h, "game")
-        keep = "ree_gpuc_raw" in context.object.keys()
-        if h.game in props.VERTEX_DRIVE_GAMES:
+        sub.prop(h, "drive_mode")
+        if h.drive_mode == "VERTICES" and h.game in props.EXPERIMENTAL_DRIVE:
+            sub.label(text="Experimental", icon="EXPERIMENTAL")
+    if h.drive_mode == "VERTICES" and h.game in props.VERTEX_DRIVE_GAMES:
+        col.prop(h, "drive_selection")
+        if h.drive_selection == "DISTANCE":
+            col.prop(h, "drive_distance")
+        elif h.drive_selection == "BONES":
+            col.prop(h, "drive_limit")
             sub = col.column()
-            sub.prop(h, "drive_mode")
-            if h.drive_mode == "VERTICES" and h.game in props.EXPERIMENTAL_DRIVE:
-                sub.label(text="Experimental", icon="EXPERIMENTAL")
-        if h.game in props.MESH_HASH_GAMES:
-            col.prop(h, "mesh_path")
-        if h.game == ".221108868" and not keep:
-            col.prop(h, "re4_unk44")
-            if h.drive_mode != "VERTICES":
-                col.prop(h, "re4_unk60")
-        fields = gpuc_params.header_fields(h.game)
-        for name, label, _, kind, known, _, _ in props.HEADER_FIELDS:
-            if name not in fields:
-                continue
-            if name == "kernel_flags":
-                _bits(col, h, name, "ree_gpuc_header.kernel_flags")
-                continue
-            sub = col.column()
-            sub.active = known
-            sub.prop(h, name, text=label)
-        if h.drive_mode == "VERTICES" and h.game in props.VERTEX_DRIVE_GAMES:
-            self.layout.separator()
-            self.layout.label(text="Export Settings")
-            col = _split(self.layout)
-            col.prop(h, "drive_selection")
-            if h.drive_selection == "DISTANCE":
-                col.prop(h, "drive_distance")
-            elif h.drive_selection == "BONES":
-                col.prop(h, "drive_limit")
-                sub = col.column()
-                sub.active = h.drive_limit
-                sub.prop(h, "drive_distance")
-            elif h.drive_selection == "REFERENCE":
-                col.prop(h, "drive_reference")
-                col.operator("ree_gpuc.import_reference",
-                             text="Import Reference Mesh Again" if h.drive_reference else "Import Reference Mesh",
-                             icon="IMPORT")
-            col.prop(h, "drive_slots")
+            sub.active = h.drive_limit
+            sub.prop(h, "drive_distance")
+        elif h.drive_selection == "REFERENCE":
+            col.prop(h, "drive_reference")
+            col.operator("ree_gpuc.import_reference",
+                         text="Import Reference Mesh Again" if h.drive_reference else "Import Reference Mesh",
+                         icon="IMPORT")
+        col.prop(h, "drive_slots")
+
+
+def draw_header(layout, head) -> None:
+    """The values of the file's header."""
+    from .modules import gpuc_params
+    h = head.ree_gpuc_header
+    keep = "ree_gpuc_raw" in head.keys()
+    col = _split(layout)
+    if h.game == ".221108868" and not keep:
+        col.prop(h, "re4_unk44")
+        if h.drive_mode != "VERTICES":
+            col.prop(h, "re4_unk60")
+    fields = gpuc_params.header_fields(h.game)
+    for name, label, _, kind, known, _, _ in props.HEADER_FIELDS:
+        if name not in fields:
+            continue
+        if name == "kernel_flags":
+            _bits(col, h, name, "ree_gpuc_header.kernel_flags")
+            continue
+        sub = col.column()
+        sub.active = known
+        sub.prop(h, name, text=label)
 
 
 class REE_GPUC_PT_driven_vertices(_Sidebar, bpy.types.Panel):
@@ -467,50 +530,7 @@ class REE_GPUC_PT_object_config(_ObjectPanel, bpy.types.Panel):
     KIND = staticmethod(props.is_config)
 
     def draw(self, context):
-        cfg = context.object.ree_gpuc_config
-        layout = self.layout
-        if props.is_re4_object(context.object):
-            from .modules import re4
-            col = _split(layout)
-            for name in re4.CONFIG:
-                sub = col.column()
-                sub.active = name in props.RE4_CONFIG_FIELDS          # the flags: effect unknown
-                sub.prop(cfg, name)
-            return
-        gated = ({n for _, names in CONFIG_GATES for n in names} | {g for g, _ in CONFIG_GATES}
-                 | {speed for _, _, _, speed in props.CURVES})
-        col = _split(layout)
-        _bits(col, cfg, "info_state", "ree_gpuc_config.info_state")
-        for name, label, _, _ in props.CONFIG_FIELDS:
-            if name not in gated:
-                sub = col.column()
-                sub.active = name not in props.UNVERIFIED
-                sub.prop(cfg, name, text=label, slider=name in props.SLIDERS)
-        labels = {name: label for name, label, _, _ in props.CONFIG_FIELDS}
-        for switch, names in CONFIG_GATES:
-            col = _split(layout)
-            col.prop(cfg, switch, text=labels[switch])
-            sub = col.column()
-            sub.active = getattr(cfg, switch)
-            for name in names:
-                sub.prop(cfg, name, text=labels[name], slider=name in props.SLIDERS)
-        for name, label, switch, speed in props.CURVES:
-            header, body = layout.panel(f"ree_gpuc_{name}", default_closed=True)
-            curve = getattr(cfg, name)
-            header.label(text=f"{label} ({len(curve.keys)} keys)" if not getattr(cfg, switch)
-                         else f"{label} (off: {labels[switch]})")
-            if body is not None:
-                body.active = not getattr(cfg, switch)
-                _curve(body, cfg, curve, name, labels[speed], speed)
-        header, body = layout.panel("ree_gpuc_config_unknown", default_closed=True)
-        header.label(text="Unknown")
-        if body is not None:
-            col = _split(body)
-            col.active = False
-            for name, label, _, _ in props.CONFIG_UNKNOWNS:
-                col.prop(cfg, name, text=label)
-
-
+        draw_config(self.layout, context, context.object)
 class REE_GPUC_UL_bones(bpy.types.UIList):
     """A Part's driven bones"""
 
@@ -520,6 +540,51 @@ class REE_GPUC_UL_bones(bpy.types.UIList):
             layout.prop_search(item, "name", arm.data, "bones", text="", emboss=False)
         else:
             layout.prop(item, "name", text="", emboss=False)
+
+
+def draw_config(layout, context, obj) -> None:
+    """A Config's values."""
+    cfg = obj.ree_gpuc_config
+    if props.is_re4_object(obj):
+        from .modules import re4
+        col = _split(layout)
+        for name in re4.CONFIG:
+            sub = col.column()
+            sub.active = name in props.RE4_CONFIG_FIELDS          # the flags: effect unknown
+            sub.prop(cfg, name)
+        return
+    gated = ({n for _, names in CONFIG_GATES for n in names} | {g for g, _ in CONFIG_GATES}
+             | {speed for _, _, _, speed in props.CURVES})
+    col = _split(layout)
+    _bits(col, cfg, "info_state", "ree_gpuc_config.info_state")
+    for name, label, _, _ in props.CONFIG_FIELDS:
+        if name not in gated:
+            sub = col.column()
+            sub.active = name not in props.UNVERIFIED
+            sub.prop(cfg, name, text=label, slider=name in props.SLIDERS)
+    labels = {name: label for name, label, _, _ in props.CONFIG_FIELDS}
+    for switch, names in CONFIG_GATES:
+        col = _split(layout)
+        col.prop(cfg, switch, text=labels[switch])
+        sub = col.column()
+        sub.active = getattr(cfg, switch)
+        for name in names:
+            sub.prop(cfg, name, text=labels[name], slider=name in props.SLIDERS)
+    for name, label, switch, speed in props.CURVES:
+        header, body = layout.panel(f"ree_gpuc_{name}", default_closed=True)
+        curve = getattr(cfg, name)
+        header.label(text=f"{label} ({len(curve.keys)} keys)" if not getattr(cfg, switch)
+                     else f"{label} (off: {labels[switch]})")
+        if body is not None:
+            body.active = not getattr(cfg, switch)
+            _curve(body, cfg, curve, name, labels[speed], speed)
+    header, body = layout.panel("ree_gpuc_config_unknown", default_closed=True)
+    header.label(text="Unknown")
+    if body is not None:
+        col = _split(body)
+        col.active = False
+        for name, label, _, _ in props.CONFIG_UNKNOWNS:
+            col.prop(cfg, name, text=label)
 
 
 def _driven_bones(layout, obj):
@@ -703,65 +768,7 @@ class REE_GPUC_PT_object_part(_ObjectPanel, bpy.types.Panel):
     KIND = staticmethod(props.is_part)
 
     def draw(self, context):
-        obj = context.object
-        p = obj.ree_gpuc_part
-        layout = self.layout
-        for key, icon in (("ree_gpuc_check", "ERROR"), ("ree_gpuc_notice", "INFO")):
-            text = obj.get(key)
-            if text and text != "ok":
-                layout.label(text=text, icon="ERROR" if text.startswith(canon.RESTORED) else icon)
-                if key == "ree_gpuc_check":
-                    _fix(layout, text)
-        if canon.attached(obj):
-            pass
-        elif canon.from_bones(obj):
-            layout.label(text="Edited as a mesh: it no longer follows its bones", icon="MESH_DATA")
-            layout.operator("ree_gpuc.back_to_bones", icon="LOOP_BACK")
-        elif canon.made_here(obj):
-            layout.label(text="Made from a mesh: edit its particles and faces in Edit Mode", icon="MESH_DATA")
-        elif canon.edited(obj):
-            layout.label(text="Particles or faces edited: the file is written again from the Parts on export",
-                         icon="MESH_DATA")
-        elif canon.editable_part(obj):
-            layout.label(text="As in its file: edit particles and faces in Edit Mode", icon="UNLOCKED")
-            from . import reference
-            if not props.re4_without_bones(reference.cloth_of(obj)):
-                layout.operator("ree_gpuc.attach_to_bones", icon="BONE_DATA")
-        if canon.has(obj) and not canon.attached(obj) and "Follow Bones" in str(obj.get("ree_gpuc_check", "")):
-            layout.operator("ree_gpuc.follow_bones", icon="BONE_DATA")
-        if canon.editable_part(obj):
-            _skin_rows(layout, obj)
-        elif canon.skin_part(obj):
-            layout.label(text="As in its file: values and skin weights can be edited, not its particles or faces",
-                         icon="LOCKED")
-            _skin_rows(layout, obj)
-        elif canon.locked(obj):
-            layout.label(text="As in its file: values can be edited, not its particles or faces",
-                         icon="LOCKED")
-        re4_part = props.is_re4_object(obj)
-        re4_kept = re4_part and canon.file_part(obj)          # RE4 imported: one Part a Group, its export settings the file's
-        group = props.group_of(obj)
-        row = layout.row(align=True)
-        row.label(text=f"Part Group: {group.name if group else '(none)'}"
-                       + (f" ({len(props.group_parts(group))} Parts)" if group else ""), icon="OUTLINER_OB_EMPTY")
-        sub = row.row()
-        sub.enabled = not re4_kept
-        sub.operator("ree_gpuc.move_to_group", text="Move", icon="FORWARD")
-        _block_settings(layout, group or obj, re4_part, re4_kept)
-        if (not canon.locked(obj) or canon.made_here(obj)) and not canon.file_part(obj):
-            _driven_bones(layout, obj)
-        _overall_stiffness(layout, context, obj)
-
-        if not re4_kept:
-            layout.separator()
-            layout.label(text="Export Settings")
-            col = _split(layout)
-            col.prop(p, "flip_normals")
-            col.prop(p, "other_diagonal")
-            col.prop(p, "diagonal_bend")
-            col.prop(p, "long_bend")
-
-
+        draw_part(self.layout, context, context.object)
 def _block_settings(layout, obj, re4_part, re4_kept) -> None:
     """The part block settings a Part Group holds for its Parts (a Part in none: its own)."""
     p = obj.ree_gpuc_part
@@ -776,6 +783,8 @@ def _block_settings(layout, obj, re4_part, re4_kept) -> None:
         sub.prop_search(p, "root_joint", p.armature.data, "bones", text="Joint")
     else:
         sub.prop(p, "root_joint", text="Joint")
+    layout.label(text="Collision")
+    col = _split(layout)
     if not re4_part:                        # RE4 has no CLSP flags: written -1 on export
         _bits(col, p, "clsp_flags_a", "ree_gpuc_part.clsp_flags_a")
         _bits(col, p, "clsp_flags_b", "ree_gpuc_part.clsp_flags_b")
@@ -793,23 +802,86 @@ def _block_settings(layout, obj, re4_part, re4_kept) -> None:
         col.prop(p, "re4_value_30")
 
 
+def _source(obj) -> str:
+    """Where the Part comes from, in a few words."""
+    if canon.attached(obj):
+        return "From bones" if not canon.file_part(obj) else "From the file, on its bones"
+    if canon.from_bones(obj):
+        return "From bones, edited as a mesh"
+    if canon.made_here(obj):
+        return "From a mesh"
+    if canon.edited(obj):
+        return "From the file, edited"
+    if canon.editable_part(obj):
+        return "From the file"
+    if canon.skin_part(obj):
+        return "From the file: values and skin only"
+    return "From the file: values only"
+
+
+def draw_part(layout, context, obj) -> None:
+    """A Part's state and settings."""
+    p = obj.ree_gpuc_part
+    for key, icon in (("ree_gpuc_check", "ERROR"), ("ree_gpuc_notice", "INFO")):
+        text = obj.get(key)
+        if text and text != "ok":
+            layout.label(text=text, icon="ERROR" if text.startswith(canon.RESTORED) else icon)
+            if key == "ree_gpuc_check":
+                _fix(layout, text)
+    row = layout.row(align=True)
+    row.label(text=_source(obj), icon="BONE_DATA" if canon.attached(obj) else "MESH_DATA")
+    if canon.from_bones(obj) and not canon.attached(obj):
+        row.operator("ree_gpuc.back_to_bones", text="Back to Bones", icon="LOOP_BACK")
+    elif canon.editable_part(obj) and canon.file_part(obj) and not canon.edited(obj):
+        from . import reference
+        if not props.re4_without_bones(reference.cloth_of(obj)):
+            row.operator("ree_gpuc.attach_to_bones", text="Attach to Bones", icon="BONE_DATA")
+    if canon.has(obj) and not canon.attached(obj) and "Follow Bones" in str(obj.get("ree_gpuc_check", "")):
+        layout.operator("ree_gpuc.follow_bones", icon="BONE_DATA")
+    re4_part = props.is_re4_object(obj)
+    re4_kept = re4_part and canon.file_part(obj)          # RE4 imported: one Part a Group, its export settings the file's
+    group = props.group_of(obj)
+    row = layout.row(align=True)
+    row.label(text=f"Part Group: {group.name if group else '(none)'}"
+                   + (f" ({len(props.group_parts(group))} Parts)" if group else ""), icon="OUTLINER_OB_EMPTY")
+    sub = row.row()
+    sub.enabled = not re4_kept
+    sub.operator("ree_gpuc.move_to_group", text="Move", icon="FORWARD")
+    _block_settings(layout, group or obj, re4_part, re4_kept)
+    if (not canon.locked(obj) or canon.made_here(obj)) and not canon.file_part(obj):
+        _driven_bones(layout, obj)
+    _overall_stiffness(layout, context, obj)
+    if not re4_kept:
+        header, body = layout.panel("ree_gpuc_part_export", default_closed=True)
+        header.label(text="Export Settings")
+        if body is not None:
+            col = _split(body)
+            col.prop(p, "flip_normals")
+            col.prop(p, "other_diagonal")
+            col.prop(p, "diagonal_bend")
+            col.prop(p, "long_bend")
+
+
 class REE_GPUC_PT_object_group(_ObjectPanel, bpy.types.Panel):
     bl_label = "GPUC Part Group"
     KIND = staticmethod(props.is_group)
 
     def draw(self, context):
-        obj = context.object
-        layout = self.layout
-        parts = props.group_parts(obj)
-        re4_part = props.is_re4_object(obj)
-        re4_kept = re4_part and any(canon.file_part(o) for o in parts)
-        layout.label(text=f"One part block: {len(parts)} Parts" if parts else "Empty: not written on export",
-                     icon="OUTLINER_OB_EMPTY")
-        col = layout.column(align=True)
-        for part in parts:
-            col.label(text=part.name, icon="MESH_DATA")
-        layout.operator("ree_gpuc.new_group", icon="ADD")
-        _block_settings(layout, obj, re4_part, re4_kept)
+        draw_group(self.layout, context, context.object)
+
+
+def draw_group(layout, context, obj) -> None:
+    """A Part Group's Parts and the settings it holds for them."""
+    parts = props.group_parts(obj)
+    re4_part = props.is_re4_object(obj)
+    re4_kept = re4_part and any(canon.file_part(o) for o in parts)
+    layout.label(text=f"One part block: {len(parts)} Parts" if parts else "Empty: not written on export",
+                 icon="OUTLINER_OB_EMPTY")
+    col = layout.column(align=True)
+    for part in parts:
+        col.label(text=part.name, icon="MESH_DATA")
+    layout.operator("ree_gpuc.new_group", icon="ADD")
+    _block_settings(layout, obj, re4_part, re4_kept)
 
 
 class REE_GPUC_PT_object_collision(_ObjectPanel, bpy.types.Panel):
@@ -915,7 +987,7 @@ class REE_GPUC_PT_object_force(_ObjectPanel, bpy.types.Panel):
         sub.label(text=f"Scale x {sim.gain(obj):.3g}")
 
 
-CLASSES = (REE_GPUC_PT_driven_vertices, REE_GPUC_PT_cloth, REE_GPUC_PT_proxy, REE_GPUC_PT_particles,
+CLASSES = (REE_GPUC_PT_driven_vertices, REE_GPUC_PT_cloth, REE_GPUC_PT_settings, REE_GPUC_PT_proxy, REE_GPUC_PT_particles,
            REE_GPUC_PT_collision, REE_GPUC_UL_colliders, REE_GPUC_PT_simulate, REE_GPUC_PT_display, REE_GPUC_PT_presets,
            REE_GPUC_PT_uv, REE_GPUC_PT_object_header, REE_GPUC_UL_keys, REE_GPUC_UL_bones, REE_GPUC_PT_object_config,
            REE_GPUC_PT_object_part, REE_GPUC_PT_object_group, REE_GPUC_PT_object_collision, REE_GPUC_PT_object_plane, REE_GPUC_PT_object_collider, REE_GPUC_PT_object_force)
