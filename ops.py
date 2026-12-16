@@ -514,8 +514,8 @@ class _PartOptions:
     closed: bpy.props.EnumProperty(name="Ring", items=RING, default="AUTO")
     truncate: bpy.props.BoolProperty(
         name="Cut to the shortest chain",
-        description="Cut every chain to the shortest one's length. Off, a shorter chain ends early and the faces "
-                    "past its end are left out")
+        description="Cut every chain to the shortest one's length. Off, the bones line up by height and the faces "
+                    "above or below a shorter chain are left out")
     sub_rows: bpy.props.IntProperty(name="Between bones, down", default=0, min=0, max=8,
                                     description="Extra particles between two bones of a chain. 0: one per bone")
     sub_cols: bpy.props.IntProperty(name="Between chains, across", default=0, min=0, max=8,

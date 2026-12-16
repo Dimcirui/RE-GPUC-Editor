@@ -93,7 +93,8 @@ def tops(node_co, node_cols: int) -> np.ndarray:
 def layout(arm, cols, closed="AUTO", truncate=False, sub_rows=0, sub_cols=0, anchor_rows=0, anchor_gap=0.01,
            hem_rows=0, side_cols=0, skin_style="HEADS") -> dict:
     """The bone grid the chains make and the particle grid on it. Chains of different lengths are cut to the
-    shortest with ``truncate``; else the shorter ones end early, the faces past their ends left out."""
+    shortest with ``truncate``; else their bones take rows by height (``rows_by_height``) and the faces past a
+    chain's ends are left out."""
     if len(cols) < 2:
         raise GenerateError(f"a part needs at least two chains (the columns); {len(cols)} selected")
     lengths = sorted({len(c) for c in cols})
@@ -103,6 +104,9 @@ def layout(arm, cols, closed="AUTO", truncate=False, sub_rows=0, sub_cols=0, anc
     cols = [c[:nr] for c in cols]
     order, is_closed, centre = grid.order_columns(heads(arm, [c[0] for c in cols]), closed)
     cols = [cols[k] for k in order]
+    if len(lengths) > 1 and not truncate:
+        cols = rows_by_height(arm, cols)
+        nr = len(cols[0])
     nodes = [cols[c][r] if r < len(cols[c]) else "" for r in range(nr) for c in range(len(cols))]
     lay = {"node_rows": nr, "node_cols": len(cols), "sub_rows": sub_rows, "sub_cols": sub_cols,
            "closed": is_closed, "centre": centre, "nodes": nodes, "anchor_rows": int(anchor_rows),
@@ -110,6 +114,29 @@ def layout(arm, cols, closed="AUTO", truncate=False, sub_rows=0, sub_cols=0, anc
            "side_cols": [0, 0] if is_closed else [int(side_cols)] * 2, "skin_style": str(skin_style)}
     lay["mask"] = short_chain_mask(lay)
     return {**lay, **_particles(lay, heads(arm, nodes))}
+
+
+def rows_by_height(arm, cols) -> list:
+    """The chains with "" where they have no bone, so that each bone sits on the row nearest its height down the
+    cloth (the chains' mean direction). A row takes a bone from each chain within half the usual bone spacing of
+    its first one."""
+    co = [heads(arm, c).astype(float) for c in cols]
+    down = np.mean([(h[-1] - h[0]) / max(np.linalg.norm(h[-1] - h[0]), 1e-9) for h in co], 0)
+    down /= max(np.linalg.norm(down), 1e-9)
+    at = [h @ down for h in co]
+    for c, h in zip(cols, at):
+        if (np.diff(h) <= 0).any():
+            raise GenerateError(f"the chain from {c[0]} does not run down the cloth with the others: "
+                                f"generate it in a Part of its own")
+    gap = float(np.median(np.concatenate([np.diff(h) for h in at]))) / 2
+    rows, first, chains = [], None, set()
+    for h, c, k in sorted((h, c, k) for c, hs in enumerate(at) for k, h in enumerate(hs)):
+        if first is None or h - first > gap or c in chains:
+            rows.append({})
+            first, chains = h, set()
+        rows[-1][c] = k
+        chains.add(c)
+    return [[cols[c][r[c]] if c in r else "" for r in rows] for c in range(len(cols))]
 
 
 def lattice_steps(d: dict) -> tuple:
@@ -141,8 +168,8 @@ def node_points(d: dict) -> list:
 
 
 def short_chain_mask(d: dict) -> list:
-    """The cells past the end of a short chain (a column whose nodes end early, named ""): a cell between two
-    chains goes where either has ended."""
+    """The cells above a chain's first bone and past its last (its nodes named ""): a cell between two chains
+    goes where either has not begun or has ended."""
     nr, nc, closed = d["node_rows"], d["node_cols"], d["closed"]
     nodes = d["nodes"]
     if "" not in nodes:
@@ -151,9 +178,10 @@ def short_chain_mask(d: dict) -> list:
     rows, cols = grid_dims(d)
     rl, cl = grid.node_lines(rs, nr), grid.node_lines(cs, nc, closed)
     above = d.get("anchor_rows", 0)
-    end = []
+    start, end = [], []
     for c in range(nc):
         have = [r for r in range(nr) if nodes[r * nc + c]]
+        start.append(0 if have[0] == 0 else above + rl[have[0]])
         end.append(rows - 1 if have[-1] == nr - 1 else above + rl[have[-1]])
     span = cols if closed else cols - 1
     out = []
@@ -166,7 +194,8 @@ def short_chain_mask(d: dict) -> list:
         else:
             a = min(int(np.searchsorted(cl, x, side="right")) - 1, nc - 1)
             b = (a + 1) % nc if closed else min(a + 1, nc - 1)
-        out += [r * span + cell for r in range(rows - 1) if r + 1 > min(end[a], end[b])]
+        out += [r * span + cell for r in range(rows - 1)
+                if r < max(start[a], start[b]) or r + 1 > min(end[a], end[b])]
     return sorted(out)
 
 
@@ -327,8 +356,7 @@ def new_part(coll, arm, lay: dict, config=None) -> bpy.types.Object:
     p.link_preset = LINK_PRESET
     n = len(lay["co"])
     values = {name: np.full(n, default, np.float32) for name, _, _, default in canon.PARTICLE_FIELDS}
-    pinned = lay.get("anchor_rows", 0) or 1              # the anchor rows, else the top row: they follow the skinning
-    values["sim_weight"][_rows_of(lay) < pinned] = 0.0
+    values["sim_weight"][_top_rows(lay)] = 0.0          # they follow the skinning
     canon.store(obj, {**lay, "tile": tile, **values})
     canon.build_mesh(obj)
     return obj
@@ -359,6 +387,15 @@ def check(obj) -> list[str]:
     if len(far):
         return [f"{len(far)} bones moved off the rest heads the part was made from (up to {moved.max() * 100:.2f} cm)"]
     return []
+
+
+def _top_rows(d: dict) -> np.ndarray:
+    """The particles to pin: the anchor rows, else the top row; a column that begins lower its top particle."""
+    point = canon.shape(d).point
+    row, col = point // d["cols"], point % d["cols"]
+    top = np.full(d["cols"], np.iinfo(np.int64).max)
+    np.minimum.at(top, col, row)
+    return np.where(top[col] == 0, row < (d.get("anchor_rows", 0) or 1), row == top[col])
 
 
 def _rows_of(d: dict) -> np.ndarray:
