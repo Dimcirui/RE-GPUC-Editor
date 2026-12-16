@@ -1431,6 +1431,15 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
             return greyed(cls, "Select the game mesh, and in Edit Mode its cloth's faces")
         return context.mode in {"OBJECT", "EDIT_MESH"}
 
+    def invoke(self, context, event):
+        return context.window_manager.invoke_props_dialog(self)
+
+    def draw(self, context):
+        col = self.layout.column()
+        col.use_property_split = True
+        for name in ("shape", "surface", "edge"):
+            col.prop(self, name)
+
     def execute(self, context):
         from . import proxy
         src = context.active_object
