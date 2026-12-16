@@ -1,4 +1,4 @@
-"""Part from Render Mesh: a low-poly proxy laid over the selected faces of a render mesh, as the game's proxies are, a
+"""Generate Proxy over Mesh: a low-poly proxy laid over the selected faces of a render mesh, as the game's proxies are, a
 quad grid about 5 cm a side on the mesh's mid-surface, skinned with the mesh's own weights where each particle sits.
 
 The grid is laid on a cylinder round the vertical axis (skirts, coats, sleeves: rows by height, columns by angle

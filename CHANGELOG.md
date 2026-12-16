@@ -3,15 +3,15 @@
 ## Unreleased
 
 ### New
-- **Part from Render Mesh** — makes a low-poly Part over a game mesh's selected faces: a grid on a skirt's, coat's or cape's mid-surface, skinned with the mesh's weights.
+- **Generate Proxy over Mesh** — makes a low-poly Part over a game mesh's selected faces: a grid on a skirt's, coat's or cape's mid-surface, skinned with the mesh's weights.
 - **RE4 chain ends without weights** — an RE4 cloth now exports when the last bones of a chain have no weights in the mesh; their particles follow the bone above.
-- **Part from Mesh** — Simulation weight starts from each particle's skin: held where only the body's bones skin it, and, for a cloth that drives mesh vertices, freer the more of its skin is on the cloth's bones.
+- **Use Mesh as Proxy** (was Part from Mesh) — Simulation weight starts from each particle's skin: held where only the body's bones skin it, and, for a cloth that drives mesh vertices, freer the more of its skin is on the cloth's bones.
 - **By Cloth Bones** — a Vertex Selection for Drive Mesh Vertices: the cloth drives the vertices weighted to its own bones, so a leg under a skirt no longer moves with it. The default for a new cloth skinned to such bones.
 
 ### Changed
-- **Sidebar in working order** — Cloth, Settings (File, Header, Config and Part tabs, the same as the Object properties), Proxy Mesh, Particles & Constraints, Collision, Preview, Display and Presets, shown in every mode; each particle value has its own row, and buttons for another mode are greyed with the reason in their tooltip.
+- **Sidebar in working order** — Collection, Settings (File, Header, Config and Part tabs, the same as the Object properties), Proxy Mesh, Particles & Constraints, Collision, Preview, Display and Presets, shown in every mode; each particle value has its own row, and buttons for another mode are greyed with the reason in their tooltip.
 - **Chains of different lengths** — a Part made from bones lines its chains up by height, so a chain that begins lower or has more bones than its neighbours no longer pulls the faces aslant.
-- **Driven Bones** — one setting for the whole cloth (Settings > File), as the file drives each joint from every Part; Skin Bones no longer drives the body's bones (spine, limbs, neck), so a Part from Mesh works without listing its bones.
+- **Driven Bones** — one setting for the whole cloth (Settings > File), as the file drives each joint from every Part; Skin Bones no longer drives the body's bones (spine, limbs, neck), so a Part from a mesh works without listing its bones.
 - **Create** — asks whether the new cloth drives joints or mesh vertices.
 - **Settings tabs** — Config and Part each have a dropdown to pick another and a button that selects it; they follow the active object.
 - **Header names** — a Header is named after what its file drives, `GPUC_HEADER [Joints] …` or `GPUC_HEADER [Vertices] …`.

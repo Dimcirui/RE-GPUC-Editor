@@ -589,7 +589,7 @@ class REE_GPUC_OT_part_from_parents(_PartOptions, bpy.types.Operator):
     """Create a part from the selected first bone of each chain; each chain runs down to its last bone and must
     not branch"""
     bl_idname = "ree_gpuc.part_from_parents"
-    bl_label = "Create Part From Parent Bones"
+    bl_label = "Proxy from Parent Bones"
     bl_options = {"REGISTER", "UNDO"}
 
     @staticmethod
@@ -600,7 +600,7 @@ class REE_GPUC_OT_part_from_parents(_PartOptions, bpy.types.Operator):
 class REE_GPUC_OT_part_from_selected(_PartOptions, bpy.types.Operator):
     """Create a part from the selected bones: each chain becomes a column, with a particle on every bone"""
     bl_idname = "ree_gpuc.part_from_selected"
-    bl_label = "Create Part From Selected Bones"
+    bl_label = "Proxy from Selected Bones"
     bl_options = {"REGISTER", "UNDO"}
 
     @staticmethod
@@ -1374,7 +1374,7 @@ class REE_GPUC_OT_part_from_mesh(bpy.types.Operator):
     links, its weights to the armature's bones the skin. The mesh must have a UV map and every vertex a bone
     weight; it is left as it is"""
     bl_idname = "ree_gpuc.part_from_mesh"
-    bl_label = "Part from Mesh"
+    bl_label = "Use Mesh as Proxy"
     bl_options = {"REGISTER", "UNDO"}
 
     @classmethod
@@ -1405,7 +1405,7 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
     grid on the mesh's mid-surface, skinned with the mesh's weights where each particle sits. The mesh is left as it
     is"""
     bl_idname = "ree_gpuc.part_from_render_mesh"
-    bl_label = "Part from Render Mesh"
+    bl_label = "Generate Proxy over Mesh"
     bl_options = {"REGISTER", "UNDO"}
 
     edge: bpy.props.FloatProperty(name="Edge", default=0.05, min=0.01, max=0.5, subtype="DISTANCE", unit="LENGTH",

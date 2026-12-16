@@ -38,7 +38,7 @@ class _Sidebar:
 
 
 class REE_GPUC_PT_cloth(_Sidebar, bpy.types.Panel):
-    bl_label = "GPUC: Cloth"
+    bl_label = "GPUC: Collection"
 
     def draw(self, context):
         s = context.scene.ree_gpuc
@@ -128,10 +128,10 @@ class REE_GPUC_PT_proxy(_Sidebar, bpy.types.Panel):
         obj = context.active_object
         layout.label(text="Create")
         col = layout.column(align=True)
-        col.operator("ree_gpuc.part_from_parents", text="From Parent Bones", icon="BONE_DATA")
-        col.operator("ree_gpuc.part_from_selected", text="From Selected Bones", icon="BONE_DATA")
-        col.operator("ree_gpuc.part_from_mesh", icon="MESH_DATA")
+        col.operator("ree_gpuc.part_from_parents", icon="BONE_DATA")
+        col.operator("ree_gpuc.part_from_selected", icon="BONE_DATA")
         col.operator("ree_gpuc.part_from_render_mesh", icon="MOD_REMESH")
+        col.operator("ree_gpuc.part_from_mesh", icon="MESH_DATA")
         layout.label(text="Edit")
         col = layout.column(align=True)
         col.operator("ree_gpuc.regenerate_part", icon="FILE_REFRESH")

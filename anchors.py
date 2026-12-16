@@ -7,7 +7,7 @@ Each particle is bound to the nearest triangles of the mesh collection's first L
 edited since does not count as moved; Refit moves each particle by its mesh's move, an edit kept. The meshes are named
 with their vertex and triangle counts: other counts mean other faces, and the anchors no longer hold.
 
-Anchors are taken on import with a mesh collection, by Fit to Mesh, Project onto Mesh, Part from Mesh and Anchor
+Anchors are taken on import with a mesh collection, by Fit to Mesh, Project onto Mesh, Use Mesh as Proxy and Anchor
 to Mesh; a face edit keeps the anchors of the particles it keeps (``remap``)."""
 import numpy as np
 
