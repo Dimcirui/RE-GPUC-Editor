@@ -554,10 +554,7 @@ class REE_GPUC_UL_bones(bpy.types.UIList):
         number.ui_units_x = 2.2
         number.alert = at < 0
         number.label(text=f"#{at}" if at >= 0 else "?")
-        if bones is not None:
-            row.prop_search(item, "name", arm.data, "bones", text="", emboss=False, icon="BONE_DATA")
-        else:
-            row.prop(item, "name", text="", emboss=False)
+        row.prop(item, "name", text="", emboss=False, icon="BONE_DATA")
 
 
 def draw_config(layout, context, obj) -> None:
