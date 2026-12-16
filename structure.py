@@ -743,9 +743,10 @@ def from_mesh(src, coll, config=None) -> tuple:
     """A new editable Part of the cloth made of the mesh ``src`` (its modifiers applied, its Armature modifiers
     not): its vertices the particles at rest, its faces, its UV map, its weights to the cloth's armature's bones
     as the skin (the heaviest up to the game's bones, in 255ths), links from the faces with the Part's link
-    settings, default values but Simulation weight: when some particle is skinned to a bone that is not the body's
-    (``canon.body_bones``), each particle's share of skin on such bones. Returns (Part, notice); raises
-    ``ValueError`` when the mesh is no cloth."""
+    settings, default values but Simulation weight, from each particle's share of skin off the body's bones
+    (``canon.body_bones``): driving mesh vertices, that share, which no mesh weight blends again; driving joints,
+    0 where it is none, else 1, as the mesh's weights already blend the joints' move. Returns (Part, notice);
+    raises ``ValueError`` when the mesh is no cloth."""
     from . import generate, props
     arm = generate._armature(coll)
     if arm is None or arm.type != "ARMATURE":
@@ -803,9 +804,11 @@ def from_mesh(src, coll, config=None) -> tuple:
     body = canon.body_bones()
     on_body = np.array([names[k] in body for k in used] + [False], bool)[np.where(skin_w > 0, skin, len(used))]
     share = (skin_w * ~on_body).sum(1) / np.maximum(skin_w.sum(1), 1e-9)     # of the skin on the cloth's bones
-    by_share = bool((share > 0).any() and (share < 1).any())     # held by the body somewhere, free elsewhere
-    if by_share:
-        values["sim_weight"] = np.clip(share, 0.0, 1.0).astype(np.float32)
+    head = props.header(coll)
+    vertices = head is not None and head.ree_gpuc_header.drive_mode == "VERTICES"
+    held = bool((share > 0).any() and (share < 1 if vertices else share <= 0).any())   # held somewhere, free elsewhere
+    if held:
+        values["sim_weight"] = (np.clip(share, 0.0, 1.0) if vertices else (share > 0)).astype(np.float32)
     data = {"locked": True, "count": n, "tile": tile, "co": co, "tris": tris, "tri_uv": tri_uv, "links": links,
             "tails": np.asarray([shape_tail[s] for s in links[:, 3]], np.float32).reshape(-1, 4),
             "nodes": [names[k] for k in used], "skin": skin, "skin_w": skin_w, "normal": topology.normals(co, tris),
@@ -823,7 +826,8 @@ def from_mesh(src, coll, config=None) -> tuple:
     anchors.record(obj)
     text = (f"Made from {src.name}: {n} particles, {len(links)} links. "
             + ("Simulation weight follows how much of each particle's skin is on the cloth's bones"
-               if by_share else "Paint Simulation weight 0 where it is held"))
+               if held and vertices else "Particles skinned to the body's bones alone are held (Simulation weight 0)"
+               if held else "Paint Simulation weight 0 where it is held"))
     if outside:
         text += f"; {outside} UV corners outside 0-1 were clamped"
     return obj, text
