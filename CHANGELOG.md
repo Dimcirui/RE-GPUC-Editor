@@ -3,11 +3,14 @@
 ## Unreleased
 
 ### New
-- **Max distance display** — Display > Limits draws how far each particle can move from where its bones carry it.
+- **Max distance display** — Display > Motion Limits draws how far each particle can move from where its bones carry it.
 
 ### Changed
 - **Limits while simulating** — space limit lines and backstops stay where the bones carry the particles instead of moving with them.
 - **Space limits** — hidden for RE4 files, which have none.
+- **Max distance and backstop ranges** — a new Part's particles start with a max distance of 0.1 m, and the max distance, backstop radius and backstop offset ranges end at 0.1 m.
+- **Motion Limits** (was Limits) — the Display panel's section for max distances, space limits and backstops.
+- **Colliders** — drawn through objects by default.
 
 ## 1.1.0
 

@@ -830,7 +830,7 @@ class REE_GPUC_Part(bpy.types.PropertyGroup):
     radius_range: FloatVectorProperty(name="Radius range", size=2, default=(0.0, 0.05), min=0.0, precision=4,
                                       update=_range("radius"), description="The collision radius (m) a gpuc_radius weight of "
                                                                  "0 and 1 stands for")
-    max_distance_range: FloatVectorProperty(name="Max distance range", size=2, default=(0.0, 2.0), min=0.0,
+    max_distance_range: FloatVectorProperty(name="Max distance range", size=2, default=(0.0, 0.1), min=0.0,
                                             precision=3, update=_range("max_distance"),
                                             description="The max distance (m) a gpuc_max_distance weight of 0 and 1 "
                                                         "stands for")
@@ -846,11 +846,11 @@ class REE_GPUC_Part(bpy.types.PropertyGroup):
                                                  min=0.0, precision=3, update=_range("space_limit_upper"),
                                                  description="The outward space limit (m) a gpuc_space_limit_upper "
                                                              "weight of 0 and 1 stands for")
-    backstop_radius_range: FloatVectorProperty(name="Backstop radius range", size=2, default=(0.0, 1.0), min=0.0,
+    backstop_radius_range: FloatVectorProperty(name="Backstop radius range", size=2, default=(0.0, 0.1), min=0.0,
                                                precision=3, update=_range("backstop_radius"),
                                                description="The backstop radius (m) a gpuc_backstop_radius weight "
                                                            "of 0 and 1 stands for")
-    backstop_offset_range: FloatVectorProperty(name="Backstop offset range", size=2, default=(0.0, 0.5),
+    backstop_offset_range: FloatVectorProperty(name="Backstop offset range", size=2, default=(0.0, 0.1),
                                                precision=3, update=_range("backstop_offset"),
                                                description="The backstop offset (m) a gpuc_backstop_offset weight "
                                                            "of 0 and 1 stands for")
@@ -974,7 +974,7 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
                                   description="The max distances, space limits and backstops in front of every mesh")
     show_colliders: BoolProperty(name="Colliders", default=True, update=_redraw,
                                  description="The .gpuc's own collision capsules and the preview's test colliders")
-    colliders_in_front: BoolProperty(name="Draw Through Objects", default=False, update=_redraw,
+    colliders_in_front: BoolProperty(name="Draw Through Objects", default=True, update=_redraw,
                                      description="The colliders in front of every mesh")
     show_links: BoolProperty(name="Links", default=True, update=_redraw)
     selected_links_in_front: BoolProperty(

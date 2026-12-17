@@ -100,7 +100,7 @@ def fit_ranges(obj, values):
 PARTICLE_FIELDS = (
     ("sim_weight", "Simulation weight", 0x00, 1.0),
     ("radius", "Collision radius", 0x04, 0.02),
-    ("max_distance", "Max distance", 0x0C, 1.0),
+    ("max_distance", "Max distance", 0x0C, 0.1),
     ("inverse_mass", "Inverse mass", 0x08, 17.267),         # wind response only
     ("space_limit_lower", "Space limit lower", 0x10, 2.0),  # inward along the normal (Config Info State's limit)
     ("space_limit_upper", "Space limit upper", 0x14, 0.225),

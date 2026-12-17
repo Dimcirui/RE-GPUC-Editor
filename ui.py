@@ -372,7 +372,7 @@ class REE_GPUC_PT_display(_Sidebar, bpy.types.Panel):
             for name, label, _ in props.LINK_SHAPES:
                 shapes.prop(s, "show_" + name, text=label)
         header, body = layout.panel("ree_gpuc_display_limits", default_closed=True)
-        header.label(text="Limits")
+        header.label(text="Motion Limits")
         if body is not None:
             col = _split(body)
             col.prop(s, "show_max_distance")
