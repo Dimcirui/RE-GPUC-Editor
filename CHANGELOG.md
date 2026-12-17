@@ -1,5 +1,14 @@
 # Change Log
 
+## Unreleased
+
+### New
+- **Max distance display** — Display > Limits draws how far each particle can move from where its bones carry it.
+
+### Changed
+- **Limits while simulating** — space limit lines and backstops stay where the bones carry the particles instead of moving with them.
+- **Space limits** — hidden for RE4 files, which have none.
+
 ## 1.1.0
 
 ### New

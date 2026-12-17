@@ -81,6 +81,12 @@ def config(obj):
     return _RE4Config(cfg_obj.ree_gpuc_config) if props.is_re4_object(obj) else cfg_obj.ree_gpuc_config
 
 
+def skinned_places(obj):
+    """The skinned places the simulation holds the part's particles near; None when it is not being simulated."""
+    st = _state.get(obj.name)
+    return None if st is None else st["skin"]
+
+
 def shown(obj):
     """Where the part's particles are drawn while simulated: the Config's BlendWeight of the simulated offset from
     the skinned place. None when it is not being simulated."""

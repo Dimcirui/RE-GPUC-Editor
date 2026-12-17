@@ -971,7 +971,7 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
     links_in_front: EnumProperty(name="Draw Through", items=_through("The links and welds"), default="CLOTH",
                                  update=_redraw)
     limits_in_front: BoolProperty(name="Draw Through Objects", default=False, update=_redraw,
-                                  description="The space limits and backstops in front of every mesh")
+                                  description="The max distances, space limits and backstops in front of every mesh")
     show_colliders: BoolProperty(name="Colliders", default=True, update=_redraw,
                                  description="The .gpuc's own collision capsules and the preview's test colliders")
     colliders_in_front: BoolProperty(name="Draw Through Objects", default=False, update=_redraw,
@@ -1002,13 +1002,18 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
                                    description="Each particle's space limits along its normal (inward blue, outward "
                                                "orange), no longer than its max distance; for parts whose Config "
                                                "Info State turns a space limit on")
+    show_max_distance: BoolProperty(name="Max distance", default=False, update=_redraw,
+                                    description="How far each simulated particle can move from where its bones carry "
+                                                "it: a circle of its max distance round that place, the outline of "
+                                                "the sphere it stays in (with the cylinder limit, a ring across its "
+                                                "normal)")
     show_backstop: BoolProperty(name="Backstops", default=False, update=_redraw,
                                 description="Each particle's backstop sphere, inside along its normal")
     selected_only_object: BoolProperty(name="Object Mode", default=False, update=_redraw,
                                        description="Draw only the selected parts")
     selected_only_edit: BoolProperty(name="Edit Mode", default=False, update=_redraw,
                                      description="In edit mode, with particles selected, draw only theirs (their "
-                                                 "spheres, links, limits and backstops)")
+                                                 "spheres, links, limits, max distances and backstops)")
     show_curves: BoolProperty(name="Curve graph", default=True, update=_redraw,
                               description="The active Config's (or the active Part's Config's) two curves in the "
                                           "corner of the 3D view")

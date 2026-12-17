@@ -375,10 +375,12 @@ class REE_GPUC_PT_display(_Sidebar, bpy.types.Panel):
         header.label(text="Limits")
         if body is not None:
             col = _split(body)
-            col.prop(s, "show_space_limit")
+            col.prop(s, "show_max_distance")
+            if not props.is_re4(s.target):            # RE4 has no space limits
+                col.prop(s, "show_space_limit")
             col.prop(s, "show_backstop")
             sub = col.column()
-            sub.active = s.show_space_limit or s.show_backstop
+            sub.active = s.show_max_distance or s.show_space_limit or s.show_backstop
             sub.prop(s, "limits_in_front")
         header, body = layout.panel("ree_gpuc_display_colliders", default_closed=True)
         header.prop(s, "show_colliders")

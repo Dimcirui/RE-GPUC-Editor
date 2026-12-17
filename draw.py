@@ -165,14 +165,50 @@ def _triangle_normals(d, pos) -> np.ndarray:
     return at(np.asarray(pos, float)) * d["_sign"]
 
 
+def limit_state(obj) -> int:
+    """The Config Info State the preview holds the Part's particles by (RE4: the max distance alone)."""
+    cfg = sim.config(obj)
+    return cfg.info_state if cfg is not None else 1
+
+
 def space_limit_on(obj) -> bool:
     """Whether the Part's Config turns a space limit on (Config Info State: SpaceLimitSphere or Cylinder)."""
-    cfg = obj.ree_gpuc_part.config
-    return props.is_config(cfg) and bool(cfg.ree_gpuc_config.info_state & 0b110)
+    return bool(limit_state(obj) & 0b110)
 
 
 SPACE_IN, SPACE_OUT = (0.35, 0.6, 1.0, 0.9), (1.0, 0.55, 0.2, 0.9)
 BACKSTOP_COLOUR = (0.75, 0.5, 1.0)
+MAX_DISTANCE_COLOUR = (0.92, 0.92, 0.95, 0.6)
+RING_STEPS = 32
+
+
+def rings(centre, radius, axis) -> np.ndarray:
+    """Line pairs of a circle round each centre, across its axis (unit vectors, one per centre)."""
+    helper = np.where(np.abs(axis[:, :1]) < 0.9, [[1.0, 0.0, 0.0]], [[0.0, 1.0, 0.0]])
+    u = np.cross(axis, helper)
+    u /= np.linalg.norm(u, axis=1, keepdims=True)
+    v = np.cross(axis, u)
+    t = np.linspace(0.0, 2.0 * np.pi, RING_STEPS, endpoint=False)
+    pts = centre[:, None] + radius[:, None, None] * (np.cos(t)[None, :, None] * u[:, None]
+                                                     + np.sin(t)[None, :, None] * v[:, None])
+    return np.stack([pts, np.roll(pts, -1, axis=1)], axis=2).reshape(-1, 3)
+
+
+def max_distance_rings(skin, normal, live, scale, view_axis, eye=None, cylinder=False) -> np.ndarray:
+    """Line pairs of a ring round each simulated particle's skinned place, the max distance in radius: the
+    sphere's outline seen from the eye (perspective) or along view_axis, or with the cylinder limit a ring
+    across the normal."""
+    r = live["max_distance"].astype(float) * scale
+    keep = (r > 0) & (live["sim_weight"].astype(float) > 0)
+    centre = skin[keep]
+    if cylinder:
+        axis = normal[keep]
+    elif eye is not None:
+        axis = centre - eye
+        axis /= np.maximum(np.linalg.norm(axis, axis=1, keepdims=True), 1e-9)
+    else:
+        axis = np.tile(view_axis, (len(centre), 1))
+    return rings(centre, r[keep], axis)
 
 
 def space_limit_lines(pos, normal, live, scale, cylinder=False):
@@ -190,7 +226,7 @@ def space_limit_lines(pos, normal, live, scale, cylinder=False):
     return np.vstack([inner, outer]), cols
 
 
-LIMIT_KEYS = ("max_distance", "space_limit_lower", "space_limit_upper")
+LIMIT_KEYS = ("max_distance", "space_limit_lower", "space_limit_upper", "sim_weight")
 
 
 def shown(sel, selected_only: bool):
@@ -418,10 +454,11 @@ def _draw_3d():
     gpu.state.blend_set("NONE")
     objs = [o for o in ctx.scene.objects if props.is_part(o) and canon.has(o) and o.visible_get()
             and (not s.selected_only_object or o.select_get())]
-    if not objs or not (s.show_particles or s.show_links or s.show_space_limit or s.show_backstop or s.show_base_positions):
+    if not objs or not (s.show_particles or s.show_links or s.show_space_limit or s.show_max_distance
+                        or s.show_backstop or s.show_base_positions):
         return
     centres, radii, pcols, segs, lcols, base_segs = [], [], [], [], [], []
-    limit_segs, limit_cols, back_c, back_r = [], [], [], []
+    limit_segs, limit_cols, ring_segs, back_c, back_r = [], [], [], [], []
     shapes = [k for k, x in enumerate(props.LINK_SHAPES) if getattr(s, "show_" + x[0])]
     drawn = {}
     base_points = []
@@ -434,9 +471,13 @@ def _draw_3d():
         d = canon.load(obj)
         live = {**d, **canon.values(obj, d)}
         pos, scale = world(obj, d, s.follow_pose)
+        skin = pos                                     # where the limits hold the particles round
         simulated = sim.shown(obj) if sim.running() and obj.mode != "EDIT" else None
         if simulated is not None and len(simulated) == len(pos):
             pos = simulated
+            held = sim.skinned_places(obj)
+            if held is not None and len(held) == len(pos):
+                skin = held
         drawn[obj.name] = pos
         sel = _selection(obj, len(pos))
         keep = shown(sel, s.selected_only_edit)
@@ -449,16 +490,21 @@ def _draw_3d():
             rest_pos = world(obj, d, s.follow_pose)[0]
             base_points.append(base_pos[every])
             base_segs.append(np.stack([base_pos[every], rest_pos[every]], axis=1).reshape(-1, 3))
-        if s.show_space_limit and space_limit_on(obj) or s.show_backstop:
-            normal = particle_normals(obj, d, pos)
-            if s.show_space_limit and space_limit_on(obj):
-                cylinder = bool(obj.ree_gpuc_part.config.ree_gpuc_config.info_state & 4)
-                p_, c_ = space_limit_lines(pos[every], normal[every], {k: live[k][every] for k in LIMIT_KEYS},
-                                           scale, cylinder)
+        state = limit_state(obj)
+        spaces = s.show_space_limit and bool(state & 0b110)
+        if spaces or s.show_max_distance or s.show_backstop:
+            normal = particle_normals(obj, d, skin)
+            limited = {k: live[k][every] for k in LIMIT_KEYS}
+            cylinder = bool(state & 4)
+            if spaces:
+                p_, c_ = space_limit_lines(skin[every], normal[every], limited, scale, cylinder)
                 limit_segs.append(p_)
                 limit_cols.append(c_)
+            if s.show_max_distance:
+                ring_segs.append(max_distance_rings(skin[every], normal[every], limited, scale, view_inv[:3, 2],
+                                                    eye_at, cylinder))
             if s.show_backstop:
-                c_, r_ = backstops(pos, normal, live, scale, keep)
+                c_, r_ = backstops(skin, normal, live, scale, keep)
                 back_c.append(c_)
                 back_r.append(r_)
         if s.show_particles:
@@ -517,6 +563,12 @@ def _draw_3d():
         shader.uniform_float("lineWidth", 2.0)
         batch_for_shader(shader, "LINES", {"pos": np.concatenate(limit_segs).astype(np.float32),
                                            "color": np.concatenate(limit_cols).astype(np.float32)}).draw(shader)
+    if ring_segs and sum(len(r) for r in ring_segs):
+        shader = gpu.shader.from_builtin("POLYLINE_UNIFORM_COLOR")
+        shader.uniform_float("viewportSize", gpu.state.viewport_get()[2:])
+        shader.uniform_float("lineWidth", 1.0)
+        shader.uniform_float("color", MAX_DISTANCE_COLOUR)
+        batch_for_shader(shader, "LINES", {"pos": np.concatenate(ring_segs).astype(np.float32)}).draw(shader)
 
     def draw_links():
         if segs:
