@@ -454,8 +454,10 @@ def _draw_3d():
     gpu.state.blend_set("NONE")
     objs = [o for o in ctx.scene.objects if props.is_part(o) and canon.has(o) and o.visible_get()
             and (not s.selected_only_object or o.select_get())]
-    if not objs or not (s.show_particles or s.show_links or s.show_space_limit or s.show_max_distance
-                        or s.show_backstop or s.show_base_positions):
+    show_spaces, show_rings, show_backs = (s.show_limits and on for on in
+                                           (s.show_space_limit, s.show_max_distance, s.show_backstop))
+    if not objs or not (s.show_particles or s.show_links or show_spaces or show_rings or show_backs
+                        or s.show_base_positions):
         return
     centres, radii, pcols, segs, lcols, base_segs = [], [], [], [], [], []
     limit_segs, limit_cols, ring_segs, back_c, back_r = [], [], [], [], []
@@ -491,8 +493,8 @@ def _draw_3d():
             base_points.append(base_pos[every])
             base_segs.append(np.stack([base_pos[every], rest_pos[every]], axis=1).reshape(-1, 3))
         state = limit_state(obj)
-        spaces = s.show_space_limit and bool(state & 0b110)
-        if spaces or s.show_max_distance or s.show_backstop:
+        spaces = show_spaces and bool(state & 0b110)
+        if spaces or show_rings or show_backs:
             normal = particle_normals(obj, d, skin)
             limited = {k: live[k][every] for k in LIMIT_KEYS}
             cylinder = bool(state & 4)
@@ -500,10 +502,10 @@ def _draw_3d():
                 p_, c_ = space_limit_lines(skin[every], normal[every], limited, scale, cylinder)
                 limit_segs.append(p_)
                 limit_cols.append(c_)
-            if s.show_max_distance:
+            if show_rings:
                 ring_segs.append(max_distance_rings(skin[every], normal[every], limited, scale, view_inv[:3, 2],
                                                     eye_at, cylinder))
-            if s.show_backstop:
+            if show_backs:
                 c_, r_ = backstops(skin, normal, live, scale, keep)
                 back_c.append(c_)
                 back_r.append(r_)

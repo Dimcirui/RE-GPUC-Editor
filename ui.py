@@ -372,9 +372,10 @@ class REE_GPUC_PT_display(_Sidebar, bpy.types.Panel):
             for name, label, _ in props.LINK_SHAPES:
                 shapes.prop(s, "show_" + name, text=label)
         header, body = layout.panel("ree_gpuc_display_limits", default_closed=True)
-        header.label(text="Motion Limits")
+        header.prop(s, "show_limits")
         if body is not None:
             col = _split(body)
+            col.active = s.show_limits
             col.prop(s, "show_max_distance")
             if not props.is_re4(s.target):            # RE4 has no space limits
                 col.prop(s, "show_space_limit")

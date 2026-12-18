@@ -970,7 +970,9 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
                            update=_in_front)
     links_in_front: EnumProperty(name="Draw Through", items=_through("The links and welds"), default="CLOTH",
                                  update=_redraw)
-    limits_in_front: BoolProperty(name="Draw Through Objects", default=False, update=_redraw,
+    show_limits: BoolProperty(name="Motion Limits", default=True, update=_redraw,
+                              description="The max distances, space limits and backstops turned on below")
+    limits_in_front: BoolProperty(name="Draw Through Objects", default=True, update=_redraw,
                                   description="The max distances, space limits and backstops in front of every mesh")
     show_colliders: BoolProperty(name="Colliders", default=True, update=_redraw,
                                  description="The .gpuc's own collision capsules and the preview's test colliders")
@@ -1002,7 +1004,7 @@ class REE_GPUC_Settings(bpy.types.PropertyGroup):
                                    description="Each particle's space limits along its normal (inward blue, outward "
                                                "orange), no longer than its max distance; for parts whose Config "
                                                "Info State turns a space limit on")
-    show_max_distance: BoolProperty(name="Max distance", default=False, update=_redraw,
+    show_max_distance: BoolProperty(name="Max distance", default=True, update=_redraw,
                                     description="How far each simulated particle can move from where its bones carry "
                                                 "it: a circle of its max distance round that place, the outline of "
                                                 "the sphere it stays in (with the cylinder limit, a ring across its "
