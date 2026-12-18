@@ -1,6 +1,6 @@
 # Change Log
 
-## Unreleased
+## 1.2.0
 
 ### New
 - **Max distance display** — Display > Motion Limits draws how far each particle can move from where its bones carry it; on by default.
