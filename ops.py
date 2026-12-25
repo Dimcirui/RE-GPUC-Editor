@@ -1420,13 +1420,16 @@ class REE_GPUC_OT_part_from_mesh(bpy.types.Operator):
 
 
 class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
-    """Make a Part of the active cloth over the active mesh's selected faces (all of them when none is selected): a
-    grid on the mesh's mid-surface, skinned with the mesh's weights where each particle sits. The mesh is left as it
-    is"""
+    """Make one Part over the selected meshes. In Edit Mode, use the selected faces across all meshes, or all
+    faces if none are selected. The source meshes keep their geometry and weights"""
     bl_idname = "ree_gpuc.part_from_render_mesh"
     bl_label = "Generate Proxy over Mesh"
     bl_options = {"REGISTER", "UNDO"}
 
+    separate: bpy.props.BoolProperty(
+        name="Fit Each Island", default=False, options={"SKIP_SAVE"},
+        description="Fit a grid to each connected set of faces and keep all grids in one Part. "
+                    "Faces sharing a vertex stay together. Auto chooses the shape for each grid")
     edge: bpy.props.FloatProperty(name="Edge", default=0.05, min=0.01, max=0.5, subtype="DISTANCE", unit="LENGTH",
                                   description="How far apart the particles are")
     shape: bpy.props.EnumProperty(
@@ -1446,7 +1449,7 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
         coll = _settings(context).target
         if coll is None or props.re4_without_bones(coll):
             return greyed(cls, "Choose the cloth to add the Part to")
-        if obj is None or obj.type != "MESH" or props.is_part(obj):
+        if obj is None or obj.type != "MESH" or props.is_part(obj) or not obj.select_get():
             return greyed(cls, "Select the game mesh, and in Edit Mode its cloth's faces")
         return context.mode in {"OBJECT", "EDIT_MESH"}
 
@@ -1456,19 +1459,25 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
     def draw(self, context):
         col = self.layout.column()
         col.use_property_split = True
-        for name in ("shape", "surface", "edge"):
+        for name in ("shape", "surface", "edge", "separate"):
             col.prop(self, name)
 
     def execute(self, context):
         from . import proxy
         src = context.active_object
         s = _settings(context)
-        if context.mode != "OBJECT":
+        editing = context.mode == "EDIT_MESH"
+        objects = context.objects_in_mode if editing else context.selected_objects
+        others = [o for o in objects if o != src and o.type == "MESH" and not props.is_part(o)]
+        if editing:
             bpy.ops.object.mode_set(mode="OBJECT")
         try:
             obj, text = proxy.part_from_render_mesh(src, s.target, s.config, self.edge, self.shape,
-                                                    self.surface)
+                                                    self.surface, others=others, use_selection=editing or not others,
+                                                    separate=self.separate)
         except ValueError as e:
+            if editing:
+                bpy.ops.object.mode_set(mode="EDIT")
             return refused(self, f"{src.name}: {e}")
         obj["ree_gpuc_notice"] = text
         _select_only(context, obj)

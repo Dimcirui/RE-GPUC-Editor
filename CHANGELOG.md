@@ -1,5 +1,10 @@
 # Change Log
 
+## 1.3.0
+
+### New
+- **Generate Proxy over Mesh** — Make one Part from faces across several meshes and turn on Fit Each Island to give each disconnected piece its own grid.
+
 ## 1.2.0
 
 ### New

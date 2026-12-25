@@ -17,6 +17,22 @@ from . import gpuc_build
 CORNER_BITS = 7                   # tangent flag bits 0-2: one per triangle corner
 
 
+def vertex_roots(n, faces) -> np.ndarray:
+    """One representative per vertex. Faces sharing a vertex belong to the same piece."""
+    par = list(range(n))
+
+    def find(x):
+        while par[x] != x:
+            par[x] = par[par[x]]
+            x = par[x]
+        return x
+
+    for fc in faces:
+        for v in fc[1:]:
+            par[find(v)] = find(fc[0])
+    return np.array([find(v) for v in range(n)], np.int64)
+
+
 def carry_flags(tris, flags, onto) -> list:
     """Each triangle of ``onto`` (in the numbering of ``tris``; a negative index is a new particle): the tangent
     flags of the triangle of ``tris`` on the same particles, its corner bits following their particles, or None."""

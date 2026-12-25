@@ -2718,20 +2718,10 @@ def _pieces(data: dict, file_flags) -> list | None:
     part's order, ``src`` each one's index in the part; None when its faces are one piece, or a particle or a link
     lies on none or across two. ``file_flags``: the tangent flags of the part's triangles in the file."""
     faces, n = data["faces"], int(data["count"])
-    par = list(range(n))
-
-    def find(x):
-        while par[x] != x:
-            par[x] = par[par[x]]
-            x = par[x]
-        return x
-    for fc in faces:
-        for v in fc[1:]:
-            par[find(v)] = find(fc[0])
-    roots = sorted({find(int(v)) for fc in faces for v in fc}, key=lambda r: min(v for v in range(n) if find(v) == r))
+    root = topology.vertex_roots(n, faces)
+    roots = list(dict.fromkeys(root))
     if len(roots) < 2 or len({int(v) for fc in faces for v in fc}) != n:
         return None
-    root = np.array([find(v) for v in range(n)])
     links = np.asarray(data["links"], np.int64).reshape(-1, 4)
     if (root[links[:, 0]] != root[links[:, 1]]).any():
         return None

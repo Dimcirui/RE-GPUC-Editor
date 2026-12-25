@@ -18,6 +18,7 @@ from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from . import project
+from .modules import topology
 
 EDGE = 0.05              # m: the proxy's edge, the game's RE4 proxies' median
 GAP = np.radians(20)     # an empty arc this wide round the axis makes the cylinder open
@@ -26,41 +27,55 @@ SLOTS = 8                # skin bones kept per particle before structure.from_me
 LEAST = 0.03             # a smaller share of a particle's skin is dropped: a neighbouring triangle's corner, not its own
 
 
-def _faces(src, arm) -> tuple:
-    """(vertices in the armature's space, triangles of the selected faces (all when none is selected), weights:
-    vertices x bones, bone names); raises ``ValueError``."""
-    me = src.data
-    if src.mode == "EDIT":
-        src.update_from_editmode()
-    me.calc_loop_triangles()
-    n = len(me.vertices)
-    co = np.empty(3 * n, np.float32)
-    me.vertices.foreach_get("co", co)
-    m = np.linalg.inv(np.array(arm.matrix_world, float)) @ np.array(src.matrix_world, float)
-    co = co.reshape(-1, 3).astype(float) @ m[:3, :3].T + m[:3, 3]
-    tris = np.empty(3 * len(me.loop_triangles), np.int64)
-    me.loop_triangles.foreach_get("vertices", tris)
-    tris = tris.reshape(-1, 3)
-    poly = np.empty(len(me.loop_triangles), np.int64)
-    me.loop_triangles.foreach_get("polygon_index", poly)
-    sel = np.empty(len(me.polygons), bool)
-    me.polygons.foreach_get("select", sel)
-    if sel.any():
-        tris = tris[sel[poly]]
-    if not len(tris):
-        raise ValueError("it has no faces")
-    groups = {g.index: g.name for g in src.vertex_groups if g.name in arm.data.bones}
-    names = sorted(set(groups.values()))
-    if not names:
-        raise ValueError(f"no vertex group is a bone of {arm.name}")
-    col = {i: names.index(name) for i, name in groups.items()}
-    w = np.zeros((n, len(names)), np.float32)
-    for v in me.vertices:
-        for ge in v.groups:
-            k = col.get(ge.group)
-            if k is not None:
-                w[v.index, k] = ge.weight
-    return co, tris, w, names
+def _faces(sources, arm, use_selection) -> tuple:
+    """Apply the fallback to all faces once across the selection, before reading skin weights."""
+    meshes = []
+    for src in sources:
+        if src.mode == "EDIT":
+            src.update_from_editmode()
+        if len(src.data.polygons):
+            sel = np.zeros(len(src.data.polygons), bool)
+            if use_selection:
+                src.data.polygons.foreach_get("select", sel)
+            meshes.append((src, sel))
+    if not meshes:
+        raise ValueError("no faces to cover")
+    selected = [(src, sel) for src, sel in meshes if sel.any()]
+    meshes = selected or meshes
+    names = sorted({g.name for src, _ in meshes for g in src.vertex_groups if g.name in arm.data.bones})
+    columns = {name: k for k, name in enumerate(names)}
+    inv = np.linalg.inv(np.array(arm.matrix_world, float))
+    points, triangles, weights = [], [], []
+    offset = 0
+    for src, sel in meshes:
+        me = src.data
+        me.calc_loop_triangles()
+        tris = np.empty(3 * len(me.loop_triangles), np.int64)
+        me.loop_triangles.foreach_get("vertices", tris)
+        tris = tris.reshape(-1, 3)
+        if selected:
+            poly = np.empty(len(tris), np.int64)
+            me.loop_triangles.foreach_get("polygon_index", poly)
+            tris = tris[sel[poly]]
+        ids, local = np.unique(tris, return_inverse=True)
+        triangles.append(local.reshape(-1, 3) + offset)
+        offset += len(ids)
+        co = np.empty(3 * len(me.vertices), np.float32)
+        me.vertices.foreach_get("co", co)
+        m = inv @ np.array(src.matrix_world, float)
+        points.append(co.reshape(-1, 3)[ids] @ m[:3, :3].T + m[:3, 3])
+        col = {g.index: columns[g.name] for g in src.vertex_groups if g.name in columns}
+        if not col:
+            raise ValueError(f"{src.name} has no vertex group matching a bone of {arm.name}")
+        w = np.zeros((len(ids), len(names)), np.float32)
+        for i, v in enumerate(ids.tolist()):
+            for ge in me.vertices[v].groups:
+                k = col.get(ge.group)
+                if k is not None:
+                    w[i, k] = ge.weight
+        weights.append(w)
+    label = meshes[0][0].name if len(meshes) == 1 else f"{len(meshes)} meshes"
+    return np.concatenate(points), np.concatenate(triangles), np.concatenate(weights), names, label
 
 
 def _ray(bvh, outside, inward, reach, surface):
@@ -188,11 +203,32 @@ def _extend(co, ring) -> np.ndarray:
     return co
 
 
-def lay(src, arm, edge=EDGE, kind="AUTO", surface="MIDDLE") -> dict:
-    """The proxy over the selected faces of ``src``: particles (armature space), quads, face corner UVs, bone names
-    and weights per particle, whether it was laid on a cylinder; raises ``ValueError``."""
-    co, tris, w, names = _faces(src, arm)
-    pts = co[np.unique(tris)]
+def lay(src, arm, edge=EDGE, kind="AUTO", surface="MIDDLE", *, others=(), use_selection=True, separate=False) -> dict:
+    """Fit each piece in isolation so rays and skin samples cannot land on another piece."""
+    co, tris, w, names, label = _faces([src, *others], arm, use_selection)
+    if not separate:
+        return dict(_grid(co, tris, w, names, edge, kind, surface), label=label)
+    roots = topology.vertex_roots(len(co), tris.tolist())
+    pieces = {}
+    for i, root in enumerate(roots[tris[:, 0]]):
+        pieces.setdefault(root, []).append(i)
+    grids, faces = [], []
+    offset = 0
+    for i, indices in enumerate(pieces.values(), 1):
+        ids, local = np.unique(tris[indices], return_inverse=True)
+        try:
+            g = _grid(co[ids], local.reshape(-1, 3), w[ids], names, edge, kind, surface)
+        except ValueError as e:
+            raise ValueError(f"Piece {i} of {len(pieces)}: {e}") from e
+        grids.append(g)
+        faces.extend([v + offset for v in f] for f in g["faces"])
+        offset += len(g["co"])
+    return {"names": names, "faces": faces, "pieces": len(grids), "label": label,
+            **{key: np.concatenate([g[key] for g in grids]) for key in ("co", "face_uv", "weight")}}
+
+
+def _grid(co, tris, w, names, edge, kind, surface):
+    pts = co
     bvh = BVHTree.FromPolygons(co.tolist(), tris.tolist(), all_triangles=True)
     round_ = not flat(pts) if kind == "AUTO" else kind == "CYLINDER"
     if round_:
@@ -252,7 +288,8 @@ def _barycentric(p, a, b, c) -> np.ndarray:
     return out / max(out.sum(), 1e-12)
 
 
-def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surface="MIDDLE") -> tuple:
+def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surface="MIDDLE", *,
+                          others=(), use_selection=True, separate=False) -> tuple:
     """A new Part of the cloth over the selected faces of ``src`` (see the module). Returns (Part, notice); raises
     ``ValueError``."""
     import bpy
@@ -260,7 +297,7 @@ def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surfac
     arm = generate._armature(coll)
     if arm is None or arm.type != "ARMATURE":
         raise ValueError("the cloth has no armature")
-    g = lay(src, arm, edge, kind, surface)
+    g = lay(src, arm, edge, kind, surface, others=others, use_selection=use_selection, separate=separate)
     me = bpy.data.meshes.new("gpuc_proxy")
     me.from_pydata(g["co"].tolist(), [], [list(f) for f in g["faces"]])
     layer = me.uv_layers.new(name="UVMap")
@@ -275,7 +312,9 @@ def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surfac
                 vg = tmp.vertex_groups.new(name=name)
                 for i in idx:
                     vg.add([int(i)], float(g["weight"][i, k]), "REPLACE")
-        obj, text = structure.from_mesh(tmp, coll, config, label=src.name)
+        obj, text = structure.from_mesh(tmp, coll, config, label=g["label"])
+        if g.get("pieces", 1) > 1:
+            text += f". Fitted {g['pieces']} separate grids"
     finally:
         bpy.data.objects.remove(tmp)
         bpy.data.meshes.remove(me)
