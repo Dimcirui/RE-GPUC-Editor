@@ -1,5 +1,10 @@
 # Change Log
 
+## Unreleased
+
+### Fixed
+- **Import** — Mesh Collection no longer carries over from the previous import. Dropping one GPUC file selects its matching mesh when the scene has exactly one match.
+
 ## 1.3.0
 
 ### New

@@ -51,8 +51,15 @@ def _select_only(context, obj) -> None:
 
 # --- import / export ----------------------------------------------------------------------------------------
 
-def _mesh_guess(context):
-    """The mesh collection to use: the active armature's, else the last imported mesh's, else the only one."""
+def _mesh_guess(context, path=""):
+    """Prefer a unique matching mesh for a dropped file before falling back to the current scene selection."""
+    if path:
+        stem = fileio.file_stem(path).casefold() + ".mesh"
+        matches = [c for c in context.scene.collection.children_recursive
+                   if re.sub(r"\.\d{3,}$", "", c.name).casefold() == stem
+                   and c.get("~TYPE") == "RE_MESH_COLLECTION"]
+        if len(matches) == 1:
+            return matches[0]
     obj = context.active_object
     if obj is not None and obj.type == "ARMATURE":
         coll = fileio.mesh_collection(obj)
@@ -91,7 +98,8 @@ class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
     import_mode: bpy.props.EnumProperty(name="Import Mode", items=IMPORT_MODES, default="NEW")
     gpuc_collection: bpy.props.StringProperty(name="", description="The GPUC collection that receives the file's values")
     mesh_collection: bpy.props.StringProperty(
-        name="", description="The RE Mesh Editor collection of the mesh this cloth belongs to. Its armature is used "
+        name="", options={"SKIP_SAVE"},
+        description="The RE Mesh Editor collection of the mesh this cloth belongs to. Its armature is used "
                              "to name bones, find driven joints, place capsules and attach parts to bones. Without "
                              "it a new cloth is the shape only")
     attach_bones: bpy.props.BoolProperty(
@@ -107,7 +115,8 @@ class REE_GPUC_OT_import(bpy.types.Operator, ImportHelper):
 
     def invoke(self, context, event):
         if not self.mesh_collection:
-            mesh = _mesh_guess(context)
+            paths = self.paths() if self.directory else []
+            mesh = _mesh_guess(context, paths[0] if len(paths) == 1 else "")
             self.mesh_collection = mesh.name if mesh is not None else ""
         target = _settings(context).target
         if target is not None and not self.gpuc_collection:
