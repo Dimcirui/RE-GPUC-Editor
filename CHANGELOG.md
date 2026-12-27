@@ -1,6 +1,6 @@
 # Change Log
 
-## Unreleased
+## 1.4.0
 
 ### New
 - **Axis** — Generate Proxy over Mesh finds which way the cloth runs; set Axis yourself when it picks the wrong one.
