@@ -25,9 +25,27 @@ class GridError(ValueError):
     pass
 
 
+TILT = math.radians(45)     # an axis farther than this from vertical is the cloth's own (a sleeve in a T pose)
+
+
+def upright(matrix, axis=None, tilt=TILT) -> np.ndarray:
+    """The rotation (3, 3) that stands the space of an object's world ``matrix`` up: the world's z its z, or, when the
+    world direction ``axis`` lies over ``tilt`` from vertical, that direction."""
+    m = np.array(matrix, float)[:3, :3]
+    m = m / np.linalg.norm(m, axis=0)
+    if axis is None or np.linalg.norm(axis) < 1e-9:
+        return m
+    a = np.asarray(axis, float) / np.linalg.norm(axis)
+    if abs(a[2]) >= math.cos(tilt):
+        return m
+    v = np.array([a[1], -a[0], 0.0])                   # a x z: the shortest turn from a to z
+    k = np.array([[0.0, 0.0, v[1]], [0.0, 0.0, -v[0]], [-v[1], v[0], 0.0]])
+    return (np.eye(3) + k + k @ k / (1.0 + a[2])) @ m
+
+
 def order_columns(tops, closed: str = "AUTO") -> tuple[list[int], bool, np.ndarray | None]:
     """The columns' order around the cloth and whether it closes, from each column's top position (x, y, z,
-    Blender space, z up). Columns go round a vertical axis through the circle the tops lie on (fitted), starting
+    ``upright``, z up). Columns go round a vertical axis through the circle the tops lie on (fitted), starting
     at the front (-y) and turning towards +x; tops nearly in a line (a flat panel) go along that line from -x,
     open. An open piece starts after the widest gap between neighbours. closed: AUTO (closed when that gap is
     under 1.5 times the median gap), CLOSED or OPEN. Also returns the axis' (x, y), None for a flat panel."""

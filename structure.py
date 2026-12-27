@@ -508,11 +508,10 @@ def attach_to_bones(obj, force: bool = False) -> str:
 
     try:
         node_co = generate.heads(arm, lay["nodes"])
-        lay["centre"] = grid.order_columns(generate.tops(node_co, lay["node_cols"]),
-                                         "CLOSED" if lay["closed"] else "OPEN")[2]
+        up, lay["centre"] = generate.axis(arm, node_co, lay["node_cols"], lay["closed"])
         lay["skin_style"] = min(("HEADS", "SEGMENTS"), key=lambda style: _skin_gap(
-            generate._particles({**lay, "skin_style": style}, node_co), lay["nodes"], old))
-        lay.update(generate._particles(lay, node_co))
+            generate._particles({**lay, "skin_style": style}, node_co, up), lay["nodes"], old))
+        lay.update(generate._particles(lay, node_co, up))
         p.other_diagonal = fileio._other_diagonal(f, sel, {**lay, "order": order})
         for k in grid_props:
             setattr(p, k, lay[k])

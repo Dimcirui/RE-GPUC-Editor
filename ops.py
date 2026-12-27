@@ -1444,8 +1444,16 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
     shape: bpy.props.EnumProperty(
         name="Shape", default="AUTO",
         items=[("AUTO", "Auto", "A plane when the faces are flat, else a cylinder"),
-               ("CYLINDER", "Cylinder", "Rows by height and columns round the vertical axis: skirts, coats, sleeves"),
+               ("CYLINDER", "Cylinder", "Rows down the cloth and columns round it: skirts, coats, sleeves"),
                ("PLANE", "Plane", "Rows and columns across the faces' flattest direction: capes, panels")])
+    axis: bpy.props.EnumProperty(
+        name="Axis", default="AUTO", options={"SKIP_SAVE"},
+        description="What a cylinder's columns go round, in world space",
+        items=[("AUTO", "Auto", "Vertical, or along a sleeve that is held out level"),
+               ("ALONG", "Along Cloth", "Along the faces' own direction at any tilt: sleeves in an A pose"),
+               ("X", "X", "Left to right"),
+               ("Y", "Y", "Front to back"),
+               ("Z", "Z", "Vertical")])
     surface: bpy.props.EnumProperty(
         name="Surface", default="MIDDLE",
         items=[("OUTSIDE", "Outside", "On the outermost layer: for a smooth outside over an uneven inside"),
@@ -1468,8 +1476,9 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
     def draw(self, context):
         col = self.layout.column()
         col.use_property_split = True
-        for name in ("shape", "surface", "edge", "separate"):
-            col.prop(self, name)
+        for name in ("shape", "axis", "surface", "edge", "separate"):
+            if name != "axis" or self.shape != "PLANE":
+                col.prop(self, name)
 
     def execute(self, context):
         from . import proxy
@@ -1483,7 +1492,7 @@ class REE_GPUC_OT_part_from_render_mesh(bpy.types.Operator):
         try:
             obj, text = proxy.part_from_render_mesh(src, s.target, s.config, self.edge, self.shape,
                                                     self.surface, others=others, use_selection=editing or not others,
-                                                    separate=self.separate)
+                                                    separate=self.separate, axis=self.axis)
         except ValueError as e:
             if editing:
                 bpy.ops.object.mode_set(mode="EDIT")

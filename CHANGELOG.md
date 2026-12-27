@@ -2,8 +2,13 @@
 
 ## Unreleased
 
+### New
+- **Axis** — Generate Proxy over Mesh finds which way the cloth runs; set Axis yourself when it picks the wrong one.
+
 ### Fixed
 - **Import** — Mesh Collection no longer carries over from the previous import. Dropping one GPUC file selects its matching mesh when the scene has exactly one match.
+- **Generate Proxy over Mesh, Proxy from Bones** — skirts and coats on an armature turned upright in Object Mode (as Albam imports it) now get a grid that fits them.
+- **Sleeves in a T pose** — the grid now goes round the arm.
 
 ## 1.3.0
 

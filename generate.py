@@ -90,6 +90,25 @@ def tops(node_co, node_cols: int) -> np.ndarray:
     return out
 
 
+def upright(arm, node_co, node_cols: int) -> np.ndarray:
+    """``grid.upright`` of the armature for a bone grid (row by row node heads in armature space): its axis vertical,
+    or along its chains where they lie flat."""
+    co = np.asarray(node_co, float).reshape(-1, node_cols, 3)
+    runs = []
+    for c in range(node_cols):
+        have = co[~np.isnan(co[:, c, 0]), c]
+        if len(have) > 1:
+            runs.append((have[0] - have[-1]) / max(np.linalg.norm(have[0] - have[-1]), 1e-9))
+    m = np.array(arm.matrix_world, float)
+    return grid.upright(m, m[:3, :3] @ np.mean(runs, axis=0) if runs else None)
+
+
+def axis(arm, node_co, node_cols: int, closed: bool) -> tuple:
+    """(``upright``, the axis' (x, y) in that space, None for a flat panel) of a bone grid."""
+    up = upright(arm, node_co, node_cols)
+    return up, grid.order_columns(tops(node_co, node_cols) @ up.T, "CLOSED" if closed else "OPEN")[2]
+
+
 def layout(arm, cols, closed="AUTO", truncate=False, sub_rows=0, sub_cols=0, anchor_rows=0, anchor_gap=0.01,
            hem_rows=0, side_cols=0, skin_style="HEADS") -> dict:
     """The bone grid the chains make and the particle grid on it. Chains of different lengths are cut to the
@@ -102,7 +121,9 @@ def layout(arm, cols, closed="AUTO", truncate=False, sub_rows=0, sub_cols=0, anc
         raise GenerateError("the chains need at least two bones each (the rows)")
     nr = lengths[0] if truncate else lengths[-1]
     cols = [c[:nr] for c in cols]
-    order, is_closed, centre = grid.order_columns(heads(arm, [c[0] for c in cols]), closed)
+    node_co = heads(arm, [c[r] if r < len(c) else "" for r in range(nr) for c in cols])
+    up = upright(arm, node_co, len(cols))
+    order, is_closed, centre = grid.order_columns(tops(node_co, len(cols)) @ up.T, closed)
     cols = [cols[k] for k in order]
     if len(lengths) > 1 and not truncate:
         cols = rows_by_height(arm, cols)
@@ -113,7 +134,7 @@ def layout(arm, cols, closed="AUTO", truncate=False, sub_rows=0, sub_cols=0, anc
            "anchor_gap": float(anchor_gap), "hem_rows": int(hem_rows),
            "side_cols": [0, 0] if is_closed else [int(side_cols)] * 2, "skin_style": str(skin_style)}
     lay["mask"] = short_chain_mask(lay)
-    return {**lay, **_particles(lay, heads(arm, nodes))}
+    return {**lay, **_particles(lay, heads(arm, nodes), up)}
 
 
 def rows_by_height(arm, cols) -> list:
@@ -199,7 +220,10 @@ def short_chain_mask(d: dict) -> list:
     return sorted(out)
 
 
-def _particles(lay: dict, node_co) -> dict:
+def _particles(lay: dict, node_co, up=None) -> dict:
+    """The particles on a bone grid; ``up``: the space the layout's centre is in (``upright``), without it the
+    armature's own."""
+    turn = np.eye(3) if up is None else up
     nr, nc = lay["node_rows"], lay["node_cols"]
     rs, cs, (left, right) = lattice_steps(lay)
     node = np.asarray(node_co, float).reshape(nr, nc, 3).copy()
@@ -219,7 +243,8 @@ def _particles(lay: dict, node_co) -> dict:
                 a, b = (have[0], have[1]) if not up else (have[-2], have[-1])
                 node[r, c] = node[a, c] + (node[b, c] - node[a, c]) * (r - a) / (b - a)
     segments = lay.get("skin_style", "HEADS") == "SEGMENTS"
-    pos, skin, weight = grid.subdivide(node, rs, cs, lay["closed"], lay["centre"], segments)
+    pos, skin, weight = grid.subdivide(node @ turn.T, rs, cs, lay["closed"], lay["centre"], segments)
+    pos = pos @ turn
     if gone.any():                                     # skinned to the chain's nearest bone instead
         to = np.arange(nr * nc)
         for c in range(nc):
@@ -556,9 +581,10 @@ def regenerate(obj, closed=None, sub_rows=None, sub_cols=None, anchor_rows=None,
     d["mask"] = list(mask) if mask is not None else carried[0]
     d["slits"] = [tuple(x) for x in slits] if slits is not None else carried[1]
     node_co = heads(arm, d["nodes"])
+    up = upright(arm, node_co, d["node_cols"])
     if d["closed"] or d["centre"] is not None:          # the axis again from the new top row
-        _, _, d["centre"] = grid.order_columns(tops(node_co, d["node_cols"]), "CLOSED" if d["closed"] else "OPEN")
-    d.update(_particles(d, node_co))
+        up, d["centre"] = axis(arm, node_co, d["node_cols"], d["closed"])
+    d.update(_particles(d, node_co, up))
     d["base_co"] = canon.f32(d["co"])
     d["rest_offset"] = resample(old["rest_offset"], old, d)
     d["co"] = d["base_co"] + d["rest_offset"]

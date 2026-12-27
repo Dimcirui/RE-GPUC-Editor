@@ -250,7 +250,12 @@ def grid_faces(obj, d, arm, flip=()) -> tuple:
     quads = list(sh.faces)
     quad_uv = [[(min(max(u, 0.0), 1.0), min(max(v, 0.0), 1.0)) for u, v in f]
                for f in grid.face_uv(rows, cols, closed, 0, sh)]
-    if not _outward(co, rows, cols, closed, d["centre"], inside, sh.cells[0]):
+    centre = d["centre"]
+    if centre is not None and arm is not None:
+        from . import generate
+        up, centre = generate.axis(arm, d["node_co"], d["node_cols"], closed)
+        co, inside = co @ up.T, up @ inside
+    if not _outward(co, rows, cols, closed, centre, inside, sh.cells[0]):
         quads = [(a, dd, c, b) for a, b, c, dd in quads]
         quad_uv = [[f[0], f[3], f[2], f[1]] for f in quad_uv]
     turn = set(flip) ^ (set(range(len(quads))) if obj.ree_gpuc_part.other_diagonal else set())
@@ -3276,9 +3281,8 @@ def _rebuild_generated(path: str, mesh_coll, force: bool = False) -> tuple:
     for i, (block, (lay, links, gl)) in enumerate(zip(r["parts"], found)):
         sel = np.where(f["part_of"] == i)[0]
         node_co = generate.heads(arm, lay["nodes"])
-        lay["centre"] = grid.order_columns(generate.tops(node_co, lay["node_cols"]),
-                                         "CLOSED" if lay["closed"] else "OPEN")[2]
-        lay.update(generate._particles(lay, node_co))
+        up, lay["centre"] = generate.axis(arm, node_co, lay["node_cols"], lay["closed"])
+        lay.update(generate._particles(lay, node_co, up))
         obj = generate.new_part(coll, arm, lay, cfg_objs[min(block["config"], len(cfg_objs) - 1)])
         tails = {}
         for a, b, t, s in gl:

@@ -141,12 +141,18 @@ def particle_normals(obj, d, pos) -> np.ndarray:
     rest = d["co"].astype(float)
     inside = None
     arm = part.armature
-    if d["centre"] is None and arm is not None and arm.type == "ARMATURE":
+    has_arm = arm is not None and arm.type == "ARMATURE"
+    if has_arm:
         bone = arm.data.bones.get(part.root_joint)
         inside = np.array(bone.head_local, float) if bone is not None else np.zeros(3)
     sh = canon.shape(d)
     rest, pos = grid.lattice(rest, sh), grid.lattice(np.asarray(pos, float), sh)
-    sign = grid.normal_sign(rest, grid.normals(rest, rows, cols, closed), d["centre"], inside)
+    centre = d["centre"]
+    if centre is not None and has_arm:
+        from . import generate
+        up, centre = generate.axis(arm, d["node_co"], d["node_cols"], closed)
+        rest, inside = rest @ up.T, up @ inside
+    sign = grid.normal_sign(rest, grid.normals(rest, rows, cols, closed), centre, inside)
     return grid.normals(pos, rows, cols, closed)[sh.point] * (-sign if part.flip_normals else sign)
 
 

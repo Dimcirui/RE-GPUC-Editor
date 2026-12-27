@@ -1,8 +1,8 @@
 """Generate Proxy over Mesh: a low-poly proxy laid over the selected faces of a render mesh, as the game's proxies are, a
 quad grid about 5 cm a side on the mesh's mid-surface, skinned with the mesh's own weights where each particle sits.
 
-The grid is laid on a cylinder round the vertical axis (skirts, coats, sleeves: rows by height, columns by angle
-round each row's centre, a ring unless the faces leave a gap) or on a plane (capes, panels: the faces' flattest
+The grid is laid on a cylinder round the vertical axis, or round its own where the faces make a tube that lies flat (a
+sleeve in a T pose) (rows along the axis, columns by angle round each row's centre, a ring unless the faces leave a gap) or on a plane (capes, panels: the faces' flattest
 direction its normal, its outside where their normals face). Each grid point casts a ray across the faces, by
 ``surface``: OUTSIDE from outside inward, the first hit; MIDDLE the same, or the middle of it and the next one within
 ``project.THICK`` (an outside and its lining); INSIDE from the axis (or the plane's inside) outward, the first hit. A
@@ -11,24 +11,28 @@ the grid's border that misses carries on from the two inside it; a cell with a c
 (an opening, a slit). The proxy then goes through ``structure.from_mesh``, so it is an ordinary Part made from a mesh.
 
 Maintenance constraints:
-- Positions are in the armature's space, +Z up, as a Part's are.
+- The grid is laid in world space, +Z up, whichever way the armature's own axes point; ``lay`` returns the
+  armature's space, as a Part's positions are.
 - The faces are the mesh's own data at rest (no modifiers), so its selection is the one Edit Mode shows."""
 import numpy as np
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
 from . import project
+from .modules import grid as lattice
 from .modules import topology
 
 EDGE = 0.05              # m: the proxy's edge, the game's RE4 proxies' median
 GAP = np.radians(20)     # an empty arc this wide round the axis makes the cylinder open
 FLAT = 0.35              # the faces are a plane when their thinnest spread is under this share of the next one
+TUBE = 0.3               # the faces are a tube when their normals' spread along its axis is under this share of the next
 SLOTS = 8                # skin bones kept per particle before structure.from_mesh trims to the game's
 LEAST = 0.03             # a smaller share of a particle's skin is dropped: a neighbouring triangle's corner, not its own
 
 
 def _faces(sources, arm, use_selection) -> tuple:
-    """Apply the fallback to all faces once across the selection, before reading skin weights."""
+    """The faces to cover, in world space. Apply the fallback to all faces once across the selection, before reading
+    skin weights."""
     meshes = []
     for src in sources:
         if src.mode == "EDIT":
@@ -44,7 +48,6 @@ def _faces(sources, arm, use_selection) -> tuple:
     meshes = selected or meshes
     names = sorted({g.name for src, _ in meshes for g in src.vertex_groups if g.name in arm.data.bones})
     columns = {name: k for k, name in enumerate(names)}
-    inv = np.linalg.inv(np.array(arm.matrix_world, float))
     points, triangles, weights = [], [], []
     offset = 0
     for src, sel in meshes:
@@ -62,7 +65,7 @@ def _faces(sources, arm, use_selection) -> tuple:
         offset += len(ids)
         co = np.empty(3 * len(me.vertices), np.float32)
         me.vertices.foreach_get("co", co)
-        m = inv @ np.array(src.matrix_world, float)
+        m = np.array(src.matrix_world, float)
         points.append(co.reshape(-1, 3)[ids] @ m[:3, :3].T + m[:3, 3])
         col = {g.index: columns[g.name] for g in src.vertex_groups if g.name in columns}
         if not col:
@@ -105,6 +108,34 @@ def flat(pts) -> bool:
     """Whether the points spread as a plane rather than round an axis."""
     ev = np.linalg.eigvalsh(np.cov((pts - pts.mean(0)).T))
     return bool(np.sqrt(max(ev[0], 0.0) / max(ev[1], 1e-12)) < FLAT)
+
+
+def _axis(co, tris, sure=True):
+    """The way along a tube of faces (its normals all lie across it), towards its top (``_topward``). With ``sure``,
+    None when they make no clear tube."""
+    n = np.cross(co[tris[:, 1]] - co[tris[:, 0]], co[tris[:, 2]] - co[tris[:, 0]])
+    area = np.linalg.norm(n, axis=1)
+    n = n[area > 1e-12] / np.sqrt(area[area > 1e-12, None])      # squared, each face counts by its area
+    ev, vec = np.linalg.eigh(n.T @ n)
+    if sure and (ev[0] > TUBE * ev[1] or ev[1] < 0.15 * ev.sum()):
+        return None
+    return _topward(vec[:, 0], co)
+
+
+def _topward(a, co) -> np.ndarray:
+    """The unit axis ``a`` pointing up, or, where it lies flat, towards the body's middle."""
+    mid = co.mean(0)
+    top = a[2] if abs(a[2]) >= np.cos(lattice.TILT) else a @ np.array([-mid[0], -mid[1], 1.0])
+    return a if top >= 0 else -a
+
+
+def _turn(co, tris, axis) -> np.ndarray:
+    """The rotation that stands the cylinder's axis up: ``axis`` AUTO (vertical, or a tube's own where it lies flat),
+    ALONG (the faces' own at any tilt), or the world's X, Y or Z."""
+    if axis == "AUTO":
+        return lattice.upright(np.eye(3), _axis(co, tris))
+    a = _axis(co, tris, False) if axis == "ALONG" else _topward(np.eye(3)["XYZ".index(axis)], co)
+    return lattice.upright(np.eye(3), a, 0.0)
 
 
 def _cylinder(bvh, pts, edge, surface) -> tuple:
@@ -203,11 +234,15 @@ def _extend(co, ring) -> np.ndarray:
     return co
 
 
-def lay(src, arm, edge=EDGE, kind="AUTO", surface="MIDDLE", *, others=(), use_selection=True, separate=False) -> dict:
+def lay(src, arm, edge=EDGE, kind="AUTO", surface="MIDDLE", *, others=(), use_selection=True, separate=False,
+        axis="AUTO") -> dict:
     """Fit each piece in isolation so rays and skin samples cannot land on another piece."""
     co, tris, w, names, label = _faces([src, *others], arm, use_selection)
+    inv = np.linalg.inv(np.array(arm.matrix_world, float))
+    local = lambda p: p @ inv[:3, :3].T + inv[:3, 3]  # noqa: E731
     if not separate:
-        return dict(_grid(co, tris, w, names, edge, kind, surface), label=label)
+        g = _grid(co, tris, w, names, edge, kind, surface, axis)
+        return dict(g, co=local(g["co"]), label=label)
     roots = topology.vertex_roots(len(co), tris.tolist())
     pieces = {}
     for i, root in enumerate(roots[tris[:, 0]]):
@@ -215,24 +250,29 @@ def lay(src, arm, edge=EDGE, kind="AUTO", surface="MIDDLE", *, others=(), use_se
     grids, faces = [], []
     offset = 0
     for i, indices in enumerate(pieces.values(), 1):
-        ids, local = np.unique(tris[indices], return_inverse=True)
+        ids, corner = np.unique(tris[indices], return_inverse=True)
         try:
-            g = _grid(co[ids], local.reshape(-1, 3), w[ids], names, edge, kind, surface)
+            g = _grid(co[ids], corner.reshape(-1, 3), w[ids], names, edge, kind, surface, axis)
         except ValueError as e:
             raise ValueError(f"Piece {i} of {len(pieces)}: {e}") from e
         grids.append(g)
         faces.extend([v + offset for v in f] for f in g["faces"])
         offset += len(g["co"])
     return {"names": names, "faces": faces, "pieces": len(grids), "label": label,
-            **{key: np.concatenate([g[key] for g in grids]) for key in ("co", "face_uv", "weight")}}
+            "co": local(np.concatenate([g["co"] for g in grids])),
+            **{key: np.concatenate([g[key] for g in grids]) for key in ("face_uv", "weight")}}
 
 
-def _grid(co, tris, w, names, edge, kind, surface):
+def _grid(co, tris, w, names, edge, kind, surface, axis="AUTO"):
     pts = co
     bvh = BVHTree.FromPolygons(co.tolist(), tris.tolist(), all_triangles=True)
     round_ = not flat(pts) if kind == "AUTO" else kind == "CYLINDER"
     if round_:
-        grid, hit_n, ring = _cylinder(bvh, pts, edge, surface)
+        turn = _turn(co, tris, axis)
+        turned = pts @ turn.T
+        grid, hit_n, ring = _cylinder(BVHTree.FromPolygons(turned.tolist(), tris.tolist(), all_triangles=True), turned,
+                                      edge, surface)
+        grid, hit_n = grid @ turn, hit_n @ turn
     else:
         face_n = np.cross(co[tris[:, 1]] - co[tris[:, 0]], co[tris[:, 2]] - co[tris[:, 0]]).sum(0)
         grid, hit_n, ring = _plane(bvh, pts, edge, surface, face_n)
@@ -289,7 +329,7 @@ def _barycentric(p, a, b, c) -> np.ndarray:
 
 
 def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surface="MIDDLE", *,
-                          others=(), use_selection=True, separate=False) -> tuple:
+                          others=(), use_selection=True, separate=False, axis="AUTO") -> tuple:
     """A new Part of the cloth over the selected faces of ``src`` (see the module). Returns (Part, notice); raises
     ``ValueError``."""
     import bpy
@@ -297,7 +337,8 @@ def part_from_render_mesh(src, coll, config=None, edge=EDGE, kind="AUTO", surfac
     arm = generate._armature(coll)
     if arm is None or arm.type != "ARMATURE":
         raise ValueError("the cloth has no armature")
-    g = lay(src, arm, edge, kind, surface, others=others, use_selection=use_selection, separate=separate)
+    g = lay(src, arm, edge, kind, surface, others=others, use_selection=use_selection, separate=separate,
+            axis=axis)
     me = bpy.data.meshes.new("gpuc_proxy")
     me.from_pydata(g["co"].tolist(), [], [list(f) for f in g["faces"]])
     layer = me.uv_layers.new(name="UVMap")
